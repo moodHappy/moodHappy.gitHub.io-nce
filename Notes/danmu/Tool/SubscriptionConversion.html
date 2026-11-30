@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>私密 Gist 订阅转换（多策略组 + AI智能筛选）</title>
+  <title>私密 Gist 订阅转换（全协议 VLESS/VMess + 精简 AI 分流）</title>
   <style>
     :root {
       --bg: #F5F0E1;
@@ -324,6 +324,12 @@
         return val === '1' || val === 'true' || val === true || val === 1;
       }
 
+      function parseListParam(val) {
+        if (!val) return [];
+        if (Array.isArray(val)) return val.map(s => String(s).trim()).filter(Boolean);
+        return String(val).split(',').map(s => s.trim()).filter(Boolean);
+      }
+
       function splitHostPort(hostPort) {
         const s = String(hostPort || '').trim();
         if (s.startsWith('[')) {
@@ -372,32 +378,217 @@
         return null;
       }
 
-      function parseLine(line) {
-        if (line.startsWith('vless://')) {
-          const u = new URL(line), q = u.searchParams;
-          const server = stripBrackets(u.hostname);
-          const port = parsePort(u.port, 443);
-          const sec = (q.get('security') || '').toLowerCase();
-          const net = (q.get('type') || 'tcp').toLowerCase();
-          const p = {
-            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
-            type: 'vless',
-            server,
-            port,
-            uuid: safeDecode(u.username),
-            udp: true,
-            tls: sec === 'tls' || sec === 'reality' || sec === 'xtls',
-            network: net === 'httpupgrade' ? 'ws' : (net === 'http' ? 'h2' : net),
-            servername: q.get('sni') || q.get('host') || server,
-            'client-fingerprint': q.get('fp') || 'chrome'
+      // 构建 XHTTP / SplitHTTP 传输参数（完整适配 Mihomo xhttp-opts 与 Xray extra JSON）
+      function buildXhttpOpts(q) {
+        const xhttpOpts = {
+          path: safeDecode(q.get('path') || '') || '/'
+        };
+        const qHost = q.get('host');
+        if (qHost) xhttpOpts.host = qHost;
+        const qMode = q.get('mode');
+        xhttpOpts.mode = qMode === 'packet' ? 'packet-up' : (qMode || 'auto');
+
+        // 兼容部分面板直接平铺在 query 里的参数
+        const flatPadding = q.get('x_padding_bytes') || q.get('xPaddingBytes');
+        if (flatPadding && flatPadding !== '0-0' && flatPadding !== '0') {
+          xhttpOpts['x-padding-bytes'] = String(flatPadding);
+        }
+
+        const extraRaw = q.get('extra');
+        if (extraRaw && extraRaw !== 'null') {
+          try {
+            const ex = JSON.parse(extraRaw);
+            if (ex && typeof ex === 'object') {
+              if (!qHost && ex.host) xhttpOpts.host = ex.host;
+              if (!q.get('path') && ex.path) xhttpOpts.path = ex.path;
+              if (!qMode && ex.mode) xhttpOpts.mode = ex.mode === 'packet' ? 'packet-up' : ex.mode;
+              if (ex.headers && typeof ex.headers === 'object' && Object.keys(ex.headers).length) {
+                xhttpOpts.headers = ex.headers;
+              }
+              if (typeof ex.noGRPCHeader === 'boolean') xhttpOpts['no-grpc-header'] = ex.noGRPCHeader;
+              if (ex.xPaddingBytes !== undefined && ex.xPaddingBytes !== null) {
+                const padStr = String(ex.xPaddingBytes).trim();
+                if (padStr && padStr !== '0-0' && padStr !== '0') {
+                  xhttpOpts['x-padding-bytes'] = padStr;
+                }
+              }
+              if (typeof ex.xPaddingObfsMode === 'boolean') xhttpOpts['x-padding-obfs-mode'] = ex.xPaddingObfsMode;
+              if (ex.xPaddingKey) xhttpOpts['x-padding-key'] = String(ex.xPaddingKey);
+              if (ex.xPaddingHeader) xhttpOpts['x-padding-header'] = String(ex.xPaddingHeader);
+              if (ex.xPaddingPlacement) xhttpOpts['x-padding-placement'] = String(ex.xPaddingPlacement);
+              if (ex.xPaddingMethod) xhttpOpts['x-padding-method'] = String(ex.xPaddingMethod);
+              if (ex.uplinkHTTPMethod) xhttpOpts['uplink-http-method'] = String(ex.uplinkHTTPMethod);
+              if (ex.sessionPlacement) xhttpOpts['session-placement'] = String(ex.sessionPlacement);
+              if (ex.sessionKey) xhttpOpts['session-key'] = String(ex.sessionKey);
+              if (ex.sessionIDPlacement) xhttpOpts['session-placement'] = String(ex.sessionIDPlacement);
+              if (ex.sessionIDKey) xhttpOpts['session-key'] = String(ex.sessionIDKey);
+              if (ex.sessionIDTable) xhttpOpts['session-table'] = String(ex.sessionIDTable);
+              if (ex.sessionIDLength) xhttpOpts['session-length'] = String(ex.sessionIDLength);
+              if (ex.seqPlacement) xhttpOpts['seq-placement'] = String(ex.seqPlacement);
+              if (ex.seqKey) xhttpOpts['seq-key'] = String(ex.seqKey);
+              if (ex.uplinkDataPlacement) xhttpOpts['uplink-data-placement'] = String(ex.uplinkDataPlacement);
+              if (ex.uplinkDataKey) xhttpOpts['uplink-data-key'] = String(ex.uplinkDataKey);
+              if (ex.uplinkChunkSize) xhttpOpts['uplink-chunk-size'] = String(ex.uplinkChunkSize);
+              if (ex.scMaxEachPostBytes) xhttpOpts['sc-max-each-post-bytes'] = String(ex.scMaxEachPostBytes);
+              if (ex.scMinPostsIntervalMs) xhttpOpts['sc-min-posts-interval-ms'] = String(ex.scMinPostsIntervalMs);
+
+              if (ex.xmux && typeof ex.xmux === 'object') {
+                const reuse = {};
+                if (ex.xmux.maxConcurrency !== undefined) reuse['max-concurrency'] = String(ex.xmux.maxConcurrency);
+                if (ex.xmux.maxConnections !== undefined) reuse['max-connections'] = String(ex.xmux.maxConnections);
+                if (ex.xmux.cMaxReuseTimes !== undefined) reuse['c-max-reuse-times'] = String(ex.xmux.cMaxReuseTimes);
+                if (ex.xmux.hMaxRequestTimes !== undefined) reuse['h-max-request-times'] = String(ex.xmux.hMaxRequestTimes);
+                if (ex.xmux.hMaxReusableSecs !== undefined) reuse['h-max-reusable-secs'] = String(ex.xmux.hMaxReusableSecs);
+                if (ex.xmux.hKeepAlivePeriod !== undefined) reuse['h-keep-alive-period'] = Number(ex.xmux.hKeepAlivePeriod);
+                if (Object.keys(reuse).length) xhttpOpts['reuse-settings'] = reuse;
+              }
+
+              if (ex.downloadSettings && typeof ex.downloadSettings === 'object') {
+                const ds = ex.downloadSettings;
+                const dl = {};
+                if (ds.address) dl.server = stripBrackets(ds.address);
+                if (ds.port) dl.port = parsePort(ds.port, 443);
+                const dsSec = String(ds.security || '').toLowerCase();
+                if (dsSec === 'tls' || dsSec === 'reality') dl.tls = true;
+                if (ds.tlsSettings) {
+                  if (ds.tlsSettings.serverName) dl.servername = ds.tlsSettings.serverName;
+                  if (Array.isArray(ds.tlsSettings.alpn) && ds.tlsSettings.alpn.length) dl.alpn = ds.tlsSettings.alpn;
+                  if (ds.tlsSettings.fingerprint) dl['client-fingerprint'] = ds.tlsSettings.fingerprint;
+                  if (ds.tlsSettings.allowInsecure) dl['skip-cert-verify'] = true;
+                }
+                if (ds.realitySettings) {
+                  if (ds.realitySettings.serverName) dl.servername = ds.realitySettings.serverName;
+                  if (ds.realitySettings.fingerprint) dl['client-fingerprint'] = ds.realitySettings.fingerprint;
+                  dl['reality-opts'] = {
+                    'public-key': ds.realitySettings.publicKey || '',
+                    'short-id': ds.realitySettings.shortId || ''
+                  };
+                }
+                if (ds.xhttpSettings) {
+                  if (ds.xhttpSettings.path) dl.path = ds.xhttpSettings.path;
+                  if (ds.xhttpSettings.host) dl.host = ds.xhttpSettings.host;
+                  if (ds.xhttpSettings.headers) dl.headers = ds.xhttpSettings.headers;
+                  if (typeof ds.xhttpSettings.noGRPCHeader === 'boolean') dl['no-grpc-header'] = ds.xhttpSettings.noGRPCHeader;
+                  if (ds.xhttpSettings.xPaddingBytes && String(ds.xhttpSettings.xPaddingBytes) !== '0-0') {
+                    dl['x-padding-bytes'] = String(ds.xhttpSettings.xPaddingBytes);
+                  }
+                }
+                if (Object.keys(dl).length) xhttpOpts['download-settings'] = dl;
+              }
+            }
+          } catch (_) {}
+        }
+        return xhttpOpts;
+      }
+
+      // 统一挂载传输层参数（适配 VLESS / VMess URI / Trojan）
+      function applyUriTransport(p, netRaw, q, server, allowXhttp = false, allowMkcp = false) {
+        let net = String(netRaw || 'tcp').toLowerCase();
+        if (net === 'raw') net = 'tcp';
+        if (net === 'splithttp') net = 'xhttp';
+        if (net === 'kcp') net = 'mkcp';
+
+        const headerType = String(q.get('headerType') || '').toLowerCase();
+        const pathVal = safeDecode(q.get('path') || '');
+        const hostVal = q.get('host') || '';
+
+        if (net === 'tcp' && headerType === 'http') {
+          p.network = 'http';
+          const httpOpts = {
+            method: 'GET',
+            path: pathVal ? pathVal.split(',').map(s => s.trim()).filter(Boolean) : ['/']
           };
-          if (q.get('flow')) p.flow = q.get('flow');
+          const hosts = parseListParam(hostVal || server);
+          if (hosts.length) httpOpts.headers = { Host: hosts };
+          p['http-opts'] = httpOpts;
+          return;
+        }
+
+        if (net === 'ws' || net === 'httpupgrade') {
+          p.network = 'ws';
+          const wsOpts = {
+            path: pathVal || '/',
+            headers: { Host: hostVal || q.get('sni') || server }
+          };
+          if (net === 'httpupgrade') {
+            wsOpts['v2ray-http-upgrade'] = true;
+          }
+          p['ws-opts'] = wsOpts;
+          return;
+        }
+
+        if (net === 'h2' || net === 'http') {
+          p.network = 'h2';
+          p['h2-opts'] = {
+            path: pathVal || '/',
+            host: parseListParam(hostVal || q.get('sni') || server)
+          };
+          return;
+        }
+
+        if (net === 'grpc') {
+          p.network = 'grpc';
+          p['grpc-opts'] = {
+            'grpc-service-name': safeDecode(q.get('serviceName') || '') || pathVal || ''
+          };
+          return;
+        }
+
+        if (net === 'xhttp' && allowXhttp) {
+          p.network = 'xhttp';
+          p['xhttp-opts'] = buildXhttpOpts(q);
+          return;
+        }
+
+        if (net === 'mkcp' && allowMkcp) {
+          p.network = 'mkcp';
+          const mkcpOpts = {};
+          if (headerType && headerType !== 'none') mkcpOpts.header = headerType;
+          if (q.get('seed')) mkcpOpts.seed = q.get('seed');
+          if (Object.keys(mkcpOpts).length) p['mkcp-opts'] = mkcpOpts;
+          return;
+        }
+
+        p.network = 'tcp';
+      }
+
+      function parseVless(line) {
+        const u = new URL(line), q = u.searchParams;
+        const server = stripBrackets(u.hostname);
+        const port = parsePort(u.port, 443);
+        const sec = (q.get('security') || '').toLowerCase();
+        const hasTls = sec === 'tls' || sec === 'reality' || sec === 'xtls';
+
+        const p = {
+          name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+          type: 'vless',
+          server,
+          port,
+          uuid: safeDecode(u.username),
+          udp: true,
+          tls: hasTls
+        };
+
+        const enc = q.get('encryption');
+        if (enc && enc !== 'none') p.encryption = enc;
+
+        const pe = q.get('packetEncoding') || q.get('pe');
+        if (pe) p['packet-encoding'] = pe;
+
+        applyUriTransport(p, q.get('type') || 'tcp', q, server, true, false);
+
+        const flow = q.get('flow');
+        if (flow && flow !== 'none' && p.network === 'tcp') {
+          p.flow = flow;
+        }
+
+        if (hasTls) {
+          p.servername = q.get('sni') || q.get('host') || server;
+          p['client-fingerprint'] = q.get('fp') || 'chrome';
+          const alpn = parseListParam(q.get('alpn'));
+          if (alpn.length) p.alpn = alpn;
           if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
             p['skip-cert-verify'] = true;
-          }
-          if (q.get('alpn')) {
-            const alpn = q.get('alpn').split(',').map(s => s.trim()).filter(Boolean);
-            if (alpn.length) p.alpn = alpn;
           }
           if (sec === 'reality') {
             p['reality-opts'] = {
@@ -405,71 +596,206 @@
               'short-id': q.get('sid') || ''
             };
           }
-          if (net === 'ws' || net === 'httpupgrade') {
-            p['ws-opts'] = {
-              path: q.get('path') || '/',
-              headers: { Host: q.get('host') || server }
-            };
-            if (net === 'httpupgrade') p['ws-opts']['v2ray-http-upgrade'] = true;
-          } else if (net === 'grpc') {
-            p['grpc-opts'] = { 'grpc-service-name': q.get('serviceName') || q.get('path') || '' };
-          } else if (net === 'h2' || net === 'http') {
-            p['h2-opts'] = {
-              path: q.get('path') || '/',
-              host: (q.get('host') || server).split(',').map(s => s.trim()).filter(Boolean)
-            };
+        }
+
+        return p;
+      }
+
+      // 全面支持 VMess 3 种格式：v2rayN Base64 JSON / VMessAEAD URI / Shadowrocket URI
+      function parseVmess(line) {
+        const body = line.slice(8);
+
+        // 格式 1：VMessAEAD URI (vmess://uuid@host:port?...)
+        if (body.includes('@') && !body.trim().startsWith('{')) {
+          const u = new URL(line), q = u.searchParams;
+          const server = stripBrackets(u.hostname);
+          const port = parsePort(u.port, 443);
+          let uuid = safeDecode(u.username);
+          let aid = parseInt(q.get('alterId') || q.get('aid') || 0, 10) || 0;
+
+          if (!uuid.includes('-') && uuid.length > 16) {
+            try {
+              const decodedUser = b64DecodeUtf8(uuid);
+              const idx = decodedUser.indexOf(':');
+              if (idx !== -1) {
+                uuid = decodedUser.slice(0, idx);
+                aid = parseInt(decodedUser.slice(idx + 1) || 0, 10) || 0;
+              }
+            } catch (_) {}
+          }
+
+          const sec = (q.get('security') || '').toLowerCase();
+          const hasTls = sec === 'tls' || isTruthyParam(q.get('tls'));
+          const cipher = q.get('encryption') || q.get('scy') || 'auto';
+
+          const p = {
+            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            type: 'vmess',
+            server,
+            port,
+            uuid,
+            alterId: aid,
+            cipher,
+            udp: true,
+            tls: hasTls
+          };
+
+          applyUriTransport(p, q.get('type') || q.get('net') || 'tcp', q, server, false, true);
+
+          if (hasTls) {
+            p.servername = q.get('sni') || q.get('host') || server;
+            if (q.get('fp')) p['client-fingerprint'] = q.get('fp');
+            const alpn = parseListParam(q.get('alpn'));
+            if (alpn.length) p.alpn = alpn;
+            if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+              p['skip-cert-verify'] = true;
+            }
           }
           return p;
         }
 
-        if (line.startsWith('vmess://')) {
-          const d = JSON.parse(b64DecodeUtf8(line.slice(8)));
-          const server = stripBrackets(d.add);
-          const port = parsePort(d.port, 443);
-          const net = String(d.net || 'tcp').toLowerCase();
+        // 格式 2：Shadowrocket (vmess://BASE64(cipher:uuid@host:port)?remarks=...)
+        const qIdx = body.indexOf('?');
+        const mainPart = qIdx !== -1 ? body.slice(0, qIdx) : body;
+        const decoded = b64DecodeUtf8(mainPart).trim();
+
+        if (!decoded.startsWith('{') && decoded.includes('@')) {
+          const atIdx = decoded.lastIndexOf('@');
+          const userInfo = decoded.slice(0, atIdx);
+          const hostPort = decoded.slice(atIdx + 1);
+          const cIdx = userInfo.indexOf(':');
+          if (cIdx === -1) return null;
+          const cipher = userInfo.slice(0, cIdx) || 'auto';
+          const uuid = userInfo.slice(cIdx + 1);
+          const { server, port } = splitHostPort(hostPort);
+          const hashIdx = body.indexOf('#');
+          const qStr = qIdx !== -1 ? body.slice(qIdx + 1, hashIdx !== -1 ? hashIdx : undefined) : '';
+          const q = new URLSearchParams(qStr);
+          const hasTls = isTruthyParam(q.get('tls'));
+          const obfs = (q.get('obfs') || 'none').toLowerCase();
+          const net = obfs === 'websocket' ? 'ws' : (obfs === 'http' ? 'http' : obfs);
+
           const p = {
-            name: d.ps || `${server}:${port}`,
+            name: safeDecode(q.get('remarks') || (hashIdx !== -1 ? body.slice(hashIdx + 1) : '')) || `${server}:${port}`,
             type: 'vmess',
             server,
             port,
-            uuid: d.id,
-            alterId: parseInt(d.aid || 0, 10) || 0,
-            cipher: d.scy || 'auto',
+            uuid,
+            alterId: parseInt(q.get('alterId') || 0, 10) || 0,
+            cipher,
             udp: true,
-            tls: d.tls === 'tls' || d.tls === true,
-            network: net === 'httpupgrade' ? 'ws' : (net === 'http' ? 'h2' : net),
-            servername: d.sni || d.host || server
+            tls: hasTls
           };
+
+          if (net === 'ws') {
+            p.network = 'ws';
+            p['ws-opts'] = {
+              path: safeDecode(q.get('path') || '') || '/',
+              headers: { Host: q.get('obfsParam') || q.get('host') || server }
+            };
+          } else if (net === 'http') {
+            p.network = 'http';
+            p['http-opts'] = {
+              method: 'GET',
+              path: [safeDecode(q.get('path') || '') || '/'],
+              headers: { Host: parseListParam(q.get('obfsParam') || q.get('host') || server) }
+            };
+          } else {
+            p.network = 'tcp';
+          }
+
+          if (hasTls) {
+            p.servername = q.get('peer') || q.get('sni') || q.get('obfsParam') || server;
+            if (isTruthyParam(q.get('allowInsecure'))) p['skip-cert-verify'] = true;
+          }
+          return p;
+        }
+
+        // 格式 3：标准 v2rayN Base64 JSON
+        const d = JSON.parse(decoded);
+        const server = stripBrackets(d.add);
+        const port = parsePort(d.port, 443);
+        let net = String(d.net || 'tcp').toLowerCase();
+        if (net === 'raw') net = 'tcp';
+        if (net === 'kcp') net = 'mkcp';
+        const headerType = String(d.type || '').toLowerCase();
+        const tlsStr = String(d.tls || '').toLowerCase();
+        const hasTls = tlsStr === 'tls' || d.tls === true;
+
+        const p = {
+          name: d.ps || `${server}:${port}`,
+          type: 'vmess',
+          server,
+          port,
+          uuid: d.id,
+          alterId: parseInt(d.aid || 0, 10) || 0,
+          cipher: d.scy || d.security || 'auto',
+          udp: true,
+          tls: hasTls
+        };
+
+        if (net === 'tcp' && headerType === 'http') {
+          p.network = 'http';
+          const httpOpts = {
+            method: 'GET',
+            path: d.path ? parseListParam(d.path) : ['/']
+          };
+          const hosts = parseListParam(d.host || server);
+          if (hosts.length) httpOpts.headers = { Host: hosts };
+          p['http-opts'] = httpOpts;
+        } else if (net === 'ws' || net === 'httpupgrade') {
+          p.network = 'ws';
+          const wsOpts = {
+            path: d.path || '/',
+            headers: { Host: d.host || d.sni || server }
+          };
+          if (net === 'httpupgrade') wsOpts['v2ray-http-upgrade'] = true;
+          p['ws-opts'] = wsOpts;
+        } else if (net === 'h2' || net === 'http') {
+          p.network = 'h2';
+          p['h2-opts'] = {
+            path: d.path || '/',
+            host: parseListParam(d.host || d.sni || server)
+          };
+        } else if (net === 'grpc') {
+          p.network = 'grpc';
+          p['grpc-opts'] = { 'grpc-service-name': d.path || d.serviceName || '' };
+        } else if (net === 'mkcp') {
+          p.network = 'mkcp';
+          const mkcpOpts = {};
+          if (headerType && headerType !== 'none') mkcpOpts.header = headerType;
+          if (d.path) mkcpOpts.seed = d.path;
+          if (Object.keys(mkcpOpts).length) p['mkcp-opts'] = mkcpOpts;
+        } else {
+          p.network = 'tcp';
+        }
+
+        if (hasTls) {
+          p.servername = d.sni || d.host || server;
           if (d.fp) p['client-fingerprint'] = d.fp;
+          const alpn = parseListParam(d.alpn);
+          if (alpn.length) p.alpn = alpn;
           if (isTruthyParam(d.allowInsecure) || isTruthyParam(d.insecure) || d.verify_cert === false) {
             p['skip-cert-verify'] = true;
           }
-          if (d.alpn) {
-            const alpn = String(d.alpn).split(',').map(s => s.trim()).filter(Boolean);
-            if (alpn.length) p.alpn = alpn;
-          }
-          if (net === 'ws' || net === 'httpupgrade') {
-            p['ws-opts'] = {
-              path: d.path || '/',
-              headers: { Host: d.host || server }
-            };
-            if (net === 'httpupgrade') p['ws-opts']['v2ray-http-upgrade'] = true;
-          } else if (net === 'grpc') {
-            p['grpc-opts'] = { 'grpc-service-name': d.path || '' };
-          } else if (net === 'h2' || net === 'http') {
-            p['h2-opts'] = {
-              path: d.path || '/',
-              host: String(d.host || server).split(',').map(s => s.trim()).filter(Boolean)
-            };
-          }
-          return p;
+        }
+
+        return p;
+      }
+
+      function parseLine(line) {
+        if (line.startsWith('vless://')) {
+          return parseVless(line);
+        }
+
+        if (line.startsWith('vmess://')) {
+          return parseVmess(line);
         }
 
         if (line.startsWith('trojan://')) {
           const u = new URL(line), q = u.searchParams;
           const server = stripBrackets(u.hostname);
           const port = parsePort(u.port, 443);
-          const net = (q.get('type') || 'tcp').toLowerCase();
           const password = u.password
             ? `${safeDecode(u.username)}:${safeDecode(u.password)}`
             : safeDecode(u.username);
@@ -486,22 +812,12 @@
           if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
             p['skip-cert-verify'] = true;
           }
-          if (q.get('alpn')) {
-            const alpn = q.get('alpn').split(',').map(s => s.trim()).filter(Boolean);
-            if (alpn.length) p.alpn = alpn;
-          }
-          if (net === 'ws') {
-            p.network = 'ws';
-            p['ws-opts'] = { path: q.get('path') || '/', headers: { Host: q.get('host') || server } };
-          } else if (net === 'grpc') {
-            p.network = 'grpc';
-            p['grpc-opts'] = { 'grpc-service-name': q.get('serviceName') || q.get('path') || '' };
-          } else if (net === 'h2' || net === 'http') {
-            p.network = 'h2';
-            p['h2-opts'] = {
-              path: q.get('path') || '/',
-              host: (q.get('host') || server).split(',').map(s => s.trim()).filter(Boolean)
-            };
+          const alpn = parseListParam(q.get('alpn'));
+          if (alpn.length) p.alpn = alpn;
+
+          const net = (q.get('type') || 'tcp').toLowerCase();
+          if (net !== 'tcp' && net !== 'raw') {
+            applyUriTransport(p, net, q, server, false, false);
           }
           return p;
         }
@@ -526,10 +842,8 @@
           }
           if (q.get('obfs')) p.obfs = q.get('obfs');
           if (q.get('obfs-password')) p['obfs-password'] = q.get('obfs-password');
-          if (q.get('alpn')) {
-            const alpn = q.get('alpn').split(',').map(s => s.trim()).filter(Boolean);
-            if (alpn.length) p.alpn = alpn;
-          }
+          const alpn = parseListParam(q.get('alpn'));
+          if (alpn.length) p.alpn = alpn;
           if (q.get('mport')) p.ports = q.get('mport');
           if (q.get('upmbps')) p.up = q.get('upmbps');
           if (q.get('downmbps')) p.down = q.get('downmbps');
@@ -560,12 +874,8 @@
           }
           if (isTruthyParam(q.get('disable_sni'))) p['disable-sni'] = true;
           if (isTruthyParam(q.get('reduce_rtt'))) p['reduce-rtt'] = true;
-          if (q.get('alpn')) {
-            const alpn = q.get('alpn').split(',').map(s => s.trim()).filter(Boolean);
-            if (alpn.length) p.alpn = alpn;
-          } else {
-            p.alpn = ['h3'];
-          }
+          const alpn = parseListParam(q.get('alpn'));
+          p.alpn = alpn.length ? alpn : ['h3'];
           return p;
         }
 
@@ -582,12 +892,7 @@
           if (atIdx !== -1) {
             const userPart = main.slice(0, atIdx);
             const hostPort = main.slice(atIdx + 1);
-            let info = userPart;
-            if (!userPart.includes(':')) {
-              info = b64DecodeUtf8(userPart);
-            } else {
-              info = safeDecode(userPart);
-            }
+            const info = userPart.includes(':') ? safeDecode(userPart) : b64DecodeUtf8(userPart);
             const cIdx = info.indexOf(':');
             if (cIdx === -1) return null;
             method = info.slice(0, cIdx);
@@ -633,11 +938,12 @@
           p.uuid || p.password || p.token || '',
           p.network || '',
           p.servername || p.sni || '',
-          (p['ws-opts'] && p['ws-opts'].path) || (p['grpc-opts'] && p['grpc-opts']['grpc-service-name']) || ''
+          (p['ws-opts'] && p['ws-opts'].path) ||
+          (p['xhttp-opts'] && p['xhttp-opts'].path) ||
+          (p['grpc-opts'] && p['grpc-opts']['grpc-service-name']) || ''
         ].join('|');
       }
 
-      // 匹配边界代码（避免英文普通词汇误伤）
       function hasCode(text, codes) {
         const re = new RegExp(`(?:^|[^a-zA-Z])(${codes.join('|')})(?:[^a-zA-Z]|$)`, 'i');
         return re.test(text);
@@ -695,7 +1001,6 @@
 
       const INFO_NODE_RE = /(剩余流量|过期时间|到期|官网|网址|重置|套餐|续费|群组|频道|通知|公告|客服|邀请|返利|使用说明|流量重置|倍率\s*0|expire|traffic|website|reset)/i;
 
-      // 分服务智能筛选：防误伤（空港 / no / in / id / it / my / by）并支持机场三字码
       async function classifyAiNodes(proxies) {
         const globalNoAiRe = /(禁止\s*ai|不支持\s*ai|无\s*ai|非\s*ai|no[\s_-]*ai|block[\s_-]*ai|ai\s*(?:❌|×|no))/i;
         const gptNoRe = /(不支持\s*(?:chat)?gpt|无\s*(?:chat)?gpt|禁用\s*(?:chat)?gpt|no[\s_-]*(?:chat)?gpt|(?:chat)?gpt\s*(?:❌|×|no|ban|blocked)|仅(?:支持|限)?\s*gemini|only\s*gemini)/i;
@@ -705,11 +1010,9 @@
         const gptYesRe = /(chatgpt|openai|\bgpt\b|(?:chat)?gpt\s*(?:✅|✔|ok|解锁|可用))/i;
         const geminiYesRe = /(gemini|bard|aistudio|gemini\s*(?:✅|✔|ok|解锁|可用))/i;
 
-        // 移除易冲突的二字母词（no / in / id / it / my），改用中文名、全称、国旗及机场三字码
         const supportedRegionTextRe = /(原生|家宽|住宅|\bisp\b|美国|usa|美区|🇺🇸|日本|japan|日区|🇯🇵|新加坡|狮城|singapore|坡县|🇸🇬|台湾|taiwan|台区|🇹🇼|韩国|korea|韩区|🇰🇷|英国|英区|🇬🇧|德国|germany|德区|🇩🇪|法国|france|🇫🇷|荷兰|netherlands|🇳🇱|加拿大|canada|🇨🇦|澳洲|澳大利亚|australia|🇦🇺|瑞士|switzerland|🇨🇭|瑞典|sweden|🇸🇪|芬兰|finland|🇫🇮|挪威|norway|🇳🇴|爱尔兰|ireland|🇮🇪|意大利|italy|🇮🇹|西班牙|spain|🇪🇸|波兰|poland|🇵🇱|土耳其|turkey|🇹🇷|印度|india|🇮🇳|泰国|thailand|🇹🇭|马来|马来西亚|malaysia|🇲🇾|越南|vietnam|🇻🇳|菲律宾|philippines|🇵🇭|印尼|印度尼西亚|indonesia|🇮🇩|巴西|brazil|🇧🇷|阿根廷|argentina|🇦🇷|墨西哥|mexico|🇲🇽|阿联酋|uae|🇦🇪)/i;
         const supportedCodes = [
           'us', 'jp', 'sg', 'tw', 'kr', 'uk', 'gb', 'de', 'fr', 'nl', 'ca', 'au', 'ch', 'se', 'fi', 'ie', 'es', 'pl', 'tr', 'th', 'vn', 'ph', 'br', 'ar', 'mx', 'ae',
-          // 常见支持地区三字码（含机场代码）
           'lax', 'sjc', 'sea', 'ord', 'dfw', 'ewr', 'jfk', 'iad', 'mia', 'atl', 'sfo', 'bos',
           'tyo', 'nrt', 'hnd', 'kix', 'osa', 'ngo', 'fuk', 'cts',
           'sin', 'tpe', 'tsa', 'khh', 'icn', 'gmp', 'pus', 'sel',
@@ -719,7 +1022,6 @@
           'bkk', 'kul', 'sgn', 'han', 'mnl', 'cgk', 'gru', 'eze', 'mex', 'dxb', 'auh'
         ];
 
-        // 修复「港」误伤「空港」以及「by」误伤「Powered by」
         const commonBlockedTextRe = /(香港|hong\s*kong|港区|港线|港节点|(?:^|[\s|_\-\[\(【])港(?:[\s|_\-\]\)】0-9]|$)|🇭🇰|澳门|macao|macau|🇲🇴|中国|大陆|国内|china|回国|🇨🇳|俄罗斯|俄国|russia|莫斯科|圣彼得堡|🇷🇺|白俄|belarus|🇧🇾|朝鲜|north\s*korea|🇰🇵|伊朗|iran|🇮🇷|古巴|cuba|🇨🇺|叙利亚|syria|🇸🇾)/i;
         const commonBlockedCodes = [
           'hk', 'hkg', 'mo', 'mfm', 'cn', 'pek', 'pkx', 'pvg', 'sha', 'can', 'szx', 'ctu', 'ckg', 'hgh', 'bjs',
@@ -799,7 +1101,6 @@
           const explicitGptYes = !gptNoRe.test(nm) && (gptYesRe.test(nm) || explicitGlobalYes);
           const explicitGeminiYes = !geminiNoRe.test(nm) && (geminiYesRe.test(nm) || explicitGlobalYes);
 
-          // 1) ChatGPT 判定
           const gptBlockedByName = gptNoRe.test(nm) || ((isCommonBlockedName || isVeName) && !explicitGptYes);
           const gptBlockedByGeo = !hasSupportedRegionName && !explicitGptYes && gptBlockedCC.has(cc);
 
@@ -811,7 +1112,6 @@
             gptNormal.push(nm);
           }
 
-          // 2) Gemini 判定
           const geminiBlockedByName = geminiNoRe.test(nm) || (isCommonBlockedName && !explicitGeminiYes);
           const geminiBlockedByGeo = !hasSupportedRegionName && !explicitGeminiYes && geminiBlockedCC.has(cc);
 
@@ -823,7 +1123,6 @@
             geminiNormal.push(nm);
           }
 
-          // 3) 通用 AI 服务判定
           const generalBlocked =
             gptNoRe.test(nm) ||
             geminiNoRe.test(nm) ||
@@ -876,7 +1175,6 @@
           return;
         }
 
-        // 检测直接粘贴 HTTP/HTTPS 订阅链接的情况并给出明确提示
         if (/^https?:\/\/\S+$/i.test(raw)) {
           setStatus('检测到您粘贴的是订阅网址。受浏览器跨域安全限制，请先在浏览器打开该链接下载文本/Base64 内容，再粘贴到此处转换。', true);
           return;
@@ -941,51 +1239,7 @@
             geoCheckedCount
           } = await classifyAiNodes(proxies);
 
-          const chatgptGroupProxies = chatgptSupported.length
-            ? ['⚡ ChatGPT测速', ...chatgptSupported]
-            : ['REJECT'];
-          const geminiGroupProxies = geminiSupported.length
-            ? ['⚡ Gemini测速', ...geminiSupported]
-            : ['REJECT'];
-          const aiServiceGroupProxies = generalAiSupported.length
-            ? ['⚡ AI自动测速', ...generalAiSupported]
-            : ['REJECT'];
-
-          const aiUrlTestGroups = [];
-          if (generalAiSupported.length) {
-            aiUrlTestGroups.push({
-              name: '⚡ AI自动测速',
-              type: 'url-test',
-              url: 'https://chatgpt.com',
-              interval: 300,
-              tolerance: 50,
-              lazy: true,
-              proxies: generalAiSupported
-            });
-          }
-          if (chatgptSupported.length) {
-            aiUrlTestGroups.push({
-              name: '⚡ ChatGPT测速',
-              type: 'url-test',
-              url: 'https://chatgpt.com',
-              interval: 300,
-              tolerance: 50,
-              lazy: true,
-              proxies: chatgptSupported
-            });
-          }
-          if (geminiSupported.length) {
-            aiUrlTestGroups.push({
-              name: '⚡ Gemini测速',
-              type: 'url-test',
-              url: 'https://gemini.google.com',
-              interval: 300,
-              tolerance: 50,
-              lazy: true,
-              proxies: geminiSupported
-            });
-          }
-
+          // 精简 AI 策略组：去除无效的 AI 测速组，只保留纯净的 select 策略组
           const proxyGroups = [
             {
               name: '🚀 手动选择',
@@ -1001,21 +1255,20 @@
               lazy: true,
               proxies: functionalNames
             },
-            ...aiUrlTestGroups,
             {
               name: '🤖 ChatGPT',
               type: 'select',
-              proxies: chatgptGroupProxies
+              proxies: chatgptSupported.length ? chatgptSupported : ['REJECT']
             },
             {
               name: '✨ Gemini',
               type: 'select',
-              proxies: geminiGroupProxies
+              proxies: geminiSupported.length ? geminiSupported : ['REJECT']
             },
             {
               name: '🤖 AI服务',
               type: 'select',
-              proxies: aiServiceGroupProxies
+              proxies: generalAiSupported.length ? generalAiSupported : ['REJECT']
             },
             {
               name: '💬 即时通讯',
