@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>私密 Gist 订阅转换（多策略组 + AI智能筛选）</title>
+  <style>
+    :root {
+      --bg: #F5F0E1;
+      --card: #FDFBF7;
+      --text: #222222;
+      --sub: #666666;
+      --border: #DCD6C8;
+      --accent: #2B5B84;
+      --ok: #2E7D32;
+      --err: #C62828;
+      --tag-bg: #EAE4D3;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121212;
+        --card: #1E1E1E;
+        --text: #E5E5E5;
+        --sub: #999999;
+        --border: #333333;
+        --accent: #4A90E2;
+        --ok: #4CAF50;
+        --err: #EF5350;
+        --tag-bg: #2A2A2A;
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 14px;
+      line-height: 1.5;
+    }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; }
+    input, textarea, button {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 0.92rem;
+    }
+    textarea {
+      height: 165px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      margin-bottom: 10px;
+      resize: vertical;
+    }
+    button {
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:active { opacity: 0.8; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-push { background: var(--ok); color: #fff; flex: 2; }
+    .btn-clear { background: var(--card); color: var(--text); border: 1px solid var(--border); flex: 1; }
+    .btn-copy {
+      background: var(--accent);
+      color: #fff;
+      margin-top: 8px;
+      display: none;
+    }
+    .status-box {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-size: 0.88rem;
+      word-break: break-all;
+    }
+    #msg { color: var(--ok); font-weight: 600; }
+    #msg.error { color: var(--err); }
+    #aiSummary {
+      margin-top: 6px;
+      font-size: 0.82rem;
+      color: var(--text);
+      background: var(--tag-bg);
+      padding: 6px 8px;
+      border-radius: 6px;
+      display: none;
+      white-space: pre-line;
+    }
+    #urlPreview {
+      margin-top: 6px;
+      font-family: monospace;
+      font-size: 0.80rem;
+      color: var(--sub);
+      user-select: all;
+    }
+  </style>
+</head>
+<body class="notranslate" translate="no" data-relingo-block="true">
+  <div id="app-root" class="notranslate" translate="no">
+    <div class="row">
+      <input
+        id="gistId"
+        type="text"
+        inputmode="latin"
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+        placeholder="Secret Gist ID 或 Gist 网页链接"
+      />
+      <input
+        id="token"
+        type="password"
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+        placeholder="GitHub Token (gist权限)"
+      />
+    </div>
+
+    <textarea
+      id="input"
+      autocapitalize="off"
+      autocomplete="off"
+      autocorrect="off"
+      spellcheck="false"
+      placeholder="粘贴节点链接（vless / vmess / trojan / ss / hy2 / tuic）或 Base64 订阅内容..."
+    ></textarea>
+
+    <div class="row">
+      <button type="button" id="clearBtn" class="btn-clear" onclick="clearInput()">清空输入</button>
+      <button type="button" id="pushBtn" class="btn-push" onclick="convertAndPush()">转换并更新私密 Gist</button>
+    </div>
+
+    <div class="status-box">
+      <div id="msg">准备就绪</div>
+      <div id="aiSummary"></div>
+      <div id="urlPreview"></div>
+      <button type="button" id="copyBtn" class="btn-copy" onclick="copySubUrl()">一键复制订阅链接</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // 隔离外部翻译/划词脚本对页面 DOM 的注入干扰
+      const root = document.getElementById('app-root');
+      const observer = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          for (const node of m.addedNodes) {
+            if (node.nodeType === 1 && !node.closest('#app-root')) {
+              node.remove();
+            }
+          }
+        }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+
+      const gistEl = document.getElementById('gistId');
+      const tokenEl = document.getElementById('token');
+      const inputEl = document.getElementById('input');
+      const msgEl = document.getElementById('msg');
+      const aiSummaryEl = document.getElementById('aiSummary');
+      const urlEl = document.getElementById('urlPreview');
+      const copyBtn = document.getElementById('copyBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const pushBtn = document.getElementById('pushBtn');
+
+      const KEY_GIST = 'sub_gist_id_v2';
+      const KEY_TOKEN = 'sub_gist_token_v2';
+      const KEY_RAW_URL = 'sub_last_raw_url_v2';
+
+      let isSubmitting = false;
+
+      // 支持直接粘贴完整 Gist 网页链接/Raw 链接并提取 32 位 Gist ID
+      function sanitizeGistId(val) {
+        if (!val) return '';
+        const s = String(val).trim();
+        const exact32 = s.match(/(?:^|[^0-9a-fA-F])([0-9a-fA-F]{32})(?:[^0-9a-fA-F]|$)/);
+        if (exact32) return exact32[1].toLowerCase();
+        const seg = s.match(/(?:^|\/)([0-9a-fA-F]{20,39})(?:\/|\?|#|$)/);
+        if (seg) return seg[1].toLowerCase();
+        const lastPart = s.split('?')[0].split('#')[0].split('/').pop() || '';
+        return lastPart.replace(/[^0-9a-fA-F]/g, '').toLowerCase();
+      }
+
+      // 去掉 Gist raw_url 中写死的版本号 (SHA)，生成永久指向最新版本的固定链接
+      function toLatestGistRawUrl(u) {
+        return String(u || '')
+          .trim()
+          .replace(/(\/raw\/)[0-9a-fA-F]{7,40}\//, '$1');
+      }
+
+      function isValidUrl(u) {
+        return /^https:\/\/gist\.githubusercontent\.com\/.+/.test(String(u || '').trim());
+      }
+
+      let currentRawUrl = toLatestGistRawUrl(localStorage.getItem(KEY_RAW_URL) || '');
+      if (isValidUrl(currentRawUrl)) {
+        localStorage.setItem(KEY_RAW_URL, currentRawUrl);
+      } else {
+        currentRawUrl = '';
+        localStorage.removeItem(KEY_RAW_URL);
+      }
+
+      const savedGist = sanitizeGistId(localStorage.getItem(KEY_GIST) || '');
+      if (savedGist) {
+        gistEl.value = savedGist;
+        localStorage.setItem(KEY_GIST, savedGist);
+      } else {
+        localStorage.removeItem(KEY_GIST);
+      }
+
+      const savedToken = (localStorage.getItem(KEY_TOKEN) || '').trim();
+      if (savedToken && /^[\x21-\x7E]+$/.test(savedToken)) {
+        tokenEl.value = savedToken;
+      } else {
+        localStorage.removeItem(KEY_TOKEN);
+      }
+
+      if (currentRawUrl) {
+        urlEl.textContent = currentRawUrl;
+        copyBtn.style.display = 'block';
+      }
+
+      gistEl.addEventListener('input', () => {
+        const cleaned = sanitizeGistId(gistEl.value);
+        if (gistEl.value !== cleaned) gistEl.value = cleaned;
+        if (cleaned) localStorage.setItem(KEY_GIST, cleaned);
+        else localStorage.removeItem(KEY_GIST);
+      });
+
+      tokenEl.addEventListener('input', () => {
+        const t = tokenEl.value.trim();
+        if (t) localStorage.setItem(KEY_TOKEN, t);
+        else localStorage.removeItem(KEY_TOKEN);
+      });
+
+      function setStatus(text, isError = false) {
+        msgEl.textContent = text;
+        msgEl.className = isError ? 'error' : '';
+      }
+
+      function setSubmitting(loading) {
+        isSubmitting = loading;
+        pushBtn.disabled = loading;
+        clearBtn.disabled = loading;
+        pushBtn.textContent = loading ? '正在检测并更新...' : '转换并更新私密 Gist';
+      }
+
+      function formatNow() {
+        const d = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+
+      window.clearInput = function () {
+        if (isSubmitting) return;
+        inputEl.value = '';
+        inputEl.focus();
+      };
+
+      window.copySubUrl = async function () {
+        if (!currentRawUrl) return;
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(currentRawUrl);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = currentRawUrl;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            root.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          const oldText = copyBtn.textContent;
+          copyBtn.textContent = '已复制到剪贴板 ✓';
+          setTimeout(() => { copyBtn.textContent = oldText; }, 1800);
+        } catch (_) {
+          setStatus('复制失败，请长按下方链接手动复制', true);
+        }
+      };
+
+      function safeDecode(str) {
+        if (!str) return '';
+        try {
+          return decodeURIComponent(str);
+        } catch (_) {
+          try {
+            return decodeURIComponent(str.replace(/%(?![0-9a-fA-F]{2})/g, '%25'));
+          } catch (__) {
+            return str;
+          }
+        }
+      }
+
+      function b64DecodeUtf8(str) {
+        let s = String(str || '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+        while (s.length % 4) s += '=';
+        const bin = atob(s);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new TextDecoder('utf-8').decode(bytes);
+      }
+
+      function stripBrackets(host) {
+        return String(host || '').replace(/^\[|\]$/g, '').trim();
+      }
+
+      function parsePort(portStr, fallback = 443) {
+        const n = parseInt(portStr, 10);
+        return (n > 0 && n <= 65535) ? n : fallback;
+      }
+
+      function isTruthyParam(val) {
+        return val === '1' || val === 'true' || val === true || val === 1;
+      }
+
+      function splitHostPort(hostPort) {
+        const s = String(hostPort || '').trim();
+        if (s.startsWith('[')) {
+          const endIdx = s.indexOf(']');
+          if (endIdx !== -1) {
+            const server = s.slice(1, endIdx);
+            const rest = s.slice(endIdx + 1);
+            const port = rest.startsWith(':') ? parsePort(rest.slice(1), 443) : 443;
+            return { server, port };
+          }
+        }
+        const lIdx = s.lastIndexOf(':');
+        if (lIdx === -1) return { server: stripBrackets(s), port: 443 };
+        return {
+          server: stripBrackets(s.slice(0, lIdx)),
+          port: parsePort(s.slice(lIdx + 1), 443)
+        };
+      }
+
+      function parseSsPlugin(pluginRaw) {
+        if (!pluginRaw) return null;
+        const parts = pluginRaw.split(';').map(s => s.trim()).filter(Boolean);
+        if (!parts.length) return null;
+        const rawName = parts[0].toLowerCase();
+        const opts = {};
+        for (let i = 1; i < parts.length; i++) {
+          const eq = parts[i].indexOf('=');
+          if (eq !== -1) {
+            opts[parts[i].slice(0, eq).trim()] = parts[i].slice(eq + 1).trim();
+          } else {
+            opts[parts[i]] = true;
+          }
+        }
+        if (rawName.includes('obfs')) {
+          const pluginOpts = { mode: opts.obfs || 'http' };
+          if (opts['obfs-host']) pluginOpts.host = opts['obfs-host'];
+          return { plugin: 'obfs', 'plugin-opts': pluginOpts };
+        }
+        if (rawName.includes('v2ray-plugin')) {
+          const pluginOpts = { mode: opts.mode || 'websocket' };
+          if (opts.tls) pluginOpts.tls = true;
+          if (opts.host) pluginOpts.host = opts.host;
+          if (opts.path) pluginOpts.path = opts.path;
+          return { plugin: 'v2ray-plugin', 'plugin-opts': pluginOpts };
+        }
+        return null;
+      }
+
+      function parseLine(line) {
+        if (line.startsWith('vless://')) {
+          const u = new URL(line), q = u.searchParams;
+          const server = stripBrackets(u.hostname);
+          const port = parsePort(u.port, 443);
+          const sec = (q.get('security') || '').toLowerCase();
+          const net = (q.get('type') || 'tcp').toLowerCase();
+          const p = {
+            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            type: 'vless',
+            server,
+            port,
+            uuid: safeDecode(u.username),
+            udp: true,
+            tls: sec === 'tls' || sec === 'reality' || sec === 'xtls',
+            network: net === 'httpupgrade' ? 'ws' : (net === 'http' ? 'h2' : net),
+            servername: q.get('sni') || q.get('host') || server,
+            'client-fingerprint': q.get('fp') || 'chrome'
+          };
+          if (q.get('flow')) p.flow = q.get('flow');
+          if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+            p['skip-cert-verify'] = true;
+          }
+          if (q.get('alpn')) {
+            const alpn = q.get('alpn').split(',').map(s => s.trim()).filter(Boolean);
+            if (alpn.length) p.alpn = alpn;
+          }
+          if (sec === 'reality') {
+            p['reality-opts'] = {
+              'public-key': q.get('pbk') || '',
+              'short-id': q.get('sid') || ''
+            };
+          }
+          if (net === 'ws' || net === 'httpupgrade') {
+            p['ws-opts'] = {
+              path: q.get('path') || '/',
+              headers: { Host: q.get('host') || server }
+            };
+            if (net === 'httpupgrade') p['ws-opts']['v2ray-http-upgrade'] = true;
+          } else if (net === 'grpc') {
+            p['grpc-opts'] = { 'grpc-service-name': q.get('serviceName') || q.get('path') || '' };
+          } else if (net === 'h2' || net === 'http') {
+            p['h2-opts'] = {
+              path: q.get('path') || '/',
+              host: (q.get('host') || server).split(',').map(s => s.trim()).filter(Boolean)
+            };
+          }
+          return p;
+        }
+
+        if (line.startsWith('vmess://')) {
+          const d = JSON.parse(b64DecodeUtf8(line.slice(8)));
+          const server = stripBrackets(d.add);
+          const port = parsePort(d.port, 443);
+          const net = String(d.net || 'tcp').toLowerCase();
+          const p = {
+            name: d.ps || `${server}:${port}`,
+            type: 'vmess',
+            server,
+            port,
+            uuid: d.id,
+            alterId: parseInt(d.aid || 0, 10) || 0,
+            cipher: d.scy || 'auto',
+            udp: true,
+            tls: d.tls === 'tls' || d.tls === true,
+            network: net === 'httpupgrade' ? 'ws' : (net === 'http' ? 'h2' : net),
+            servername: d.sni || d.host || server
+          };
+          if (d.fp) p['client-fingerprint'] = d.fp;
+          if (isTruthyParam(d.allowInsecure) || isTruthyParam(d.insecure) || d.verify_cert === false) {
+            p['skip-cert-verify'] = true;
+          }
+          if (d.alpn) {
+            const alpn = String(d.alpn).split(',').map(s => s.trim()).filter(Boolean);
+            if (alpn.length) p.alpn = alpn;
+          }
+          if (net === 'ws' || net === 'httpupgrade') {
+            p['ws-opts'] = {
+              path: d.path || '/',
+              headers: { Host: d.host || server }
+            };
+            if (net === 'httpupgrade') p['ws-opts']['v2ray-http-upgrade'] = true;
+          } else if (net === 'grpc') {
+            p['grpc-opts'] = { 'grpc-service-name': d.path || '' };
+          } else if (net === 'h2' || net === 'http') {
+            p['h2-opts'] = {
+              path: d.path || '/',
+              host: String(d.host || server).split(',').map(s => s.trim()).filter(Boolean)
+            };
+          }
+          return p;
+        }
+
+        if (line.startsWith('trojan://')) {
+          const u = new URL(line), q = u.searchParams;
+          const server = stripBrackets(u.hostname);
+          const port = parsePort(u.port, 443);
+          const net = (q.get('type') || 'tcp').toLowerCase();
+          const password = u.password
+            ? `${safeDecode(u.username)}:${safeDecode(u.password)}`
+            : safeDecode(u.username);
+          const p = {
+            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            type: 'trojan',
+            server,
+            port,
+            password,
+            udp: true,
+            sni: q.get('sni') || q.get('host') || server
+          };
+          if (q.get('fp')) p['client-fingerprint'] = q.get('fp');
+          if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+            p['skip-cert-verify'] = true;
+          }
+          if (q.get('alpn')) {
+            const alpn = q.get('alpn').split(',').map(s => s.trim()).filter(Boolean);
+            if (alpn.length) p.alpn = alpn;
+          }
+          if (net === 'ws') {
+            p.network = 'ws';
+            p['ws-opts'] = { path: q.get('path') || '/', headers: { Host: q.get('host') || server } };
+          } else if (net === 'grpc') {
+            p.network = 'grpc';
+            p['grpc-opts'] = { 'grpc-service-name': q.get('serviceName') || q.get('path') || '' };
+          } else if (net === 'h2' || net === 'http') {
+            p.network = 'h2';
+            p['h2-opts'] = {
+              path: q.get('path') || '/',
+              host: (q.get('host') || server).split(',').map(s => s.trim()).filter(Boolean)
+            };
+          }
+          return p;
+        }
+
+        if (line.startsWith('hy2://') || line.startsWith('hysteria2://')) {
+          const u = new URL(line), q = u.searchParams;
+          const server = stripBrackets(u.hostname);
+          const port = parsePort(u.port, 443);
+          const password = u.password
+            ? `${safeDecode(u.username)}:${safeDecode(u.password)}`
+            : safeDecode(u.username);
+          const p = {
+            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            type: 'hysteria2',
+            server,
+            port,
+            password
+          };
+          if (q.get('sni')) p.sni = q.get('sni');
+          if (isTruthyParam(q.get('insecure')) || isTruthyParam(q.get('allowInsecure'))) {
+            p['skip-cert-verify'] = true;
+          }
+          if (q.get('obfs')) p.obfs = q.get('obfs');
+          if (q.get('obfs-password')) p['obfs-password'] = q.get('obfs-password');
+          if (q.get('alpn')) {
+            const alpn = q.get('alpn').split(',').map(s => s.trim()).filter(Boolean);
+            if (alpn.length) p.alpn = alpn;
+          }
+          if (q.get('mport')) p.ports = q.get('mport');
+          if (q.get('upmbps')) p.up = q.get('upmbps');
+          if (q.get('downmbps')) p.down = q.get('downmbps');
+          return p;
+        }
+
+        if (line.startsWith('tuic://')) {
+          const u = new URL(line), q = u.searchParams;
+          const server = stripBrackets(u.hostname);
+          const port = parsePort(u.port, 443);
+          const p = {
+            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            type: 'tuic',
+            server,
+            port,
+            'congestion-controller': q.get('congestion_control') || 'bbr',
+            'udp-relay-mode': q.get('udp_relay_mode') || 'native'
+          };
+          if (u.password) {
+            p.uuid = safeDecode(u.username);
+            p.password = safeDecode(u.password);
+          } else {
+            p.token = safeDecode(u.username);
+          }
+          if (q.get('sni')) p.sni = q.get('sni');
+          if (isTruthyParam(q.get('allow_insecure')) || isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+            p['skip-cert-verify'] = true;
+          }
+          if (isTruthyParam(q.get('disable_sni'))) p['disable-sni'] = true;
+          if (isTruthyParam(q.get('reduce_rtt'))) p['reduce-rtt'] = true;
+          if (q.get('alpn')) {
+            const alpn = q.get('alpn').split(',').map(s => s.trim()).filter(Boolean);
+            if (alpn.length) p.alpn = alpn;
+          } else {
+            p.alpn = ['h3'];
+          }
+          return p;
+        }
+
+        if (line.startsWith('ss://')) {
+          const hashIdx = line.indexOf('#');
+          const name = hashIdx !== -1 ? safeDecode(line.slice(hashIdx + 1)) : '';
+          const beforeHash = hashIdx !== -1 ? line.slice(5, hashIdx) : line.slice(5);
+          const qIdx = beforeHash.indexOf('?');
+          const main = qIdx !== -1 ? beforeHash.slice(0, qIdx) : beforeHash;
+          const query = qIdx !== -1 ? new URLSearchParams(beforeHash.slice(qIdx + 1)) : null;
+
+          let method = '', password = '', server = '', port = 443;
+          const atIdx = main.lastIndexOf('@');
+          if (atIdx !== -1) {
+            const userPart = main.slice(0, atIdx);
+            const hostPort = main.slice(atIdx + 1);
+            let info = userPart;
+            if (!userPart.includes(':')) {
+              info = b64DecodeUtf8(userPart);
+            } else {
+              info = safeDecode(userPart);
+            }
+            const cIdx = info.indexOf(':');
+            if (cIdx === -1) return null;
+            method = info.slice(0, cIdx);
+            password = info.slice(cIdx + 1);
+            ({ server, port } = splitHostPort(hostPort));
+          } else {
+            const raw = b64DecodeUtf8(main);
+            const rAtIdx = raw.lastIndexOf('@');
+            if (rAtIdx === -1) return null;
+            const userInfo = raw.slice(0, rAtIdx);
+            const hostPort = raw.slice(rAtIdx + 1);
+            const cIdx = userInfo.indexOf(':');
+            if (cIdx === -1) return null;
+            method = userInfo.slice(0, cIdx);
+            password = userInfo.slice(cIdx + 1);
+            ({ server, port } = splitHostPort(hostPort));
+          }
+
+          const p = {
+            name: name || `${server}:${port}`,
+            type: 'ss',
+            server,
+            port,
+            cipher: method,
+            password,
+            udp: true
+          };
+          if (query && query.get('plugin')) {
+            const pluginCfg = parseSsPlugin(query.get('plugin'));
+            if (pluginCfg) Object.assign(p, pluginCfg);
+          }
+          return p;
+        }
+
+        return null;
+      }
+
+      function getProxyFingerprint(p) {
+        return [
+          p.type,
+          String(p.server).toLowerCase(),
+          p.port,
+          p.uuid || p.password || p.token || '',
+          p.network || '',
+          p.servername || p.sni || '',
+          (p['ws-opts'] && p['ws-opts'].path) || (p['grpc-opts'] && p['grpc-opts']['grpc-service-name']) || ''
+        ].join('|');
+      }
+
+      // 匹配边界代码（避免英文普通词汇误伤）
+      function hasCode(text, codes) {
+        const re = new RegExp(`(?:^|[^a-zA-Z])(${codes.join('|')})(?:[^a-zA-Z]|$)`, 'i');
+        return re.test(text);
+      }
+
+      function isIpAddress(host) {
+        return /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':');
+      }
+
+      async function fetchWithTimeout(url, options = {}, timeoutMs = 1600) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          return await fetch(url, { ...options, signal: controller.signal });
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      async function resolveIp(host) {
+        if (isIpAddress(host)) return host;
+        const endpoints = [
+          `https://dns.alidns.com/resolve?name=${encodeURIComponent(host)}&type=1`,
+          `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`
+        ];
+        for (const url of endpoints) {
+          try {
+            const res = await fetchWithTimeout(url, { headers: { Accept: 'application/dns-json' } }, 1500);
+            if (!res.ok) continue;
+            const data = await res.json();
+            const ans = Array.isArray(data.Answer) ? data.Answer.find(a => a.type === 1 && a.data) : null;
+            if (ans && ans.data) return ans.data;
+          } catch (_) {}
+        }
+        return null;
+      }
+
+      async function detectServerCountry(server, cache) {
+        if (cache.has(server)) return cache.get(server);
+        const task = (async () => {
+          const ip = await resolveIp(server);
+          if (!ip) return '';
+          try {
+            const res = await fetchWithTimeout(`https://api.country.is/${encodeURIComponent(ip)}`, {}, 1800);
+            if (res.ok) {
+              const data = await res.json();
+              if (data && data.country) return String(data.country).toUpperCase();
+            }
+          } catch (_) {}
+          return '';
+        })();
+        cache.set(server, task);
+        return task;
+      }
+
+      const INFO_NODE_RE = /(剩余流量|过期时间|到期|官网|网址|重置|套餐|续费|群组|频道|通知|公告|客服|邀请|返利|使用说明|流量重置|倍率\s*0|expire|traffic|website|reset)/i;
+
+      // 分服务智能筛选：防误伤（空港 / no / in / id / it / my / by）并支持机场三字码
+      async function classifyAiNodes(proxies) {
+        const globalNoAiRe = /(禁止\s*ai|不支持\s*ai|无\s*ai|非\s*ai|no[\s_-]*ai|block[\s_-]*ai|ai\s*(?:❌|×|no))/i;
+        const gptNoRe = /(不支持\s*(?:chat)?gpt|无\s*(?:chat)?gpt|禁用\s*(?:chat)?gpt|no[\s_-]*(?:chat)?gpt|(?:chat)?gpt\s*(?:❌|×|no|ban|blocked)|仅(?:支持|限)?\s*gemini|only\s*gemini)/i;
+        const geminiNoRe = /(不支持\s*gemini|无\s*gemini|禁用\s*gemini|no[\s_-]*gemini|gemini\s*(?:❌|×|no|ban|blocked)|仅(?:支持|限)?\s*(?:chat)?gpt|only\s*(?:chat)?gpt)/i;
+
+        const globalYesAiRe = /(全解锁|解锁\s*ai|ai\s*解锁|原生\s*ai|ai\s*(?:✅|✔|ok|可用|专用))/i;
+        const gptYesRe = /(chatgpt|openai|\bgpt\b|(?:chat)?gpt\s*(?:✅|✔|ok|解锁|可用))/i;
+        const geminiYesRe = /(gemini|bard|aistudio|gemini\s*(?:✅|✔|ok|解锁|可用))/i;
+
+        // 移除易冲突的二字母词（no / in / id / it / my），改用中文名、全称、国旗及机场三字码
+        const supportedRegionTextRe = /(原生|家宽|住宅|\bisp\b|美国|usa|美区|🇺🇸|日本|japan|日区|🇯🇵|新加坡|狮城|singapore|坡县|🇸🇬|台湾|taiwan|台区|🇹🇼|韩国|korea|韩区|🇰🇷|英国|英区|🇬🇧|德国|germany|德区|🇩🇪|法国|france|🇫🇷|荷兰|netherlands|🇳🇱|加拿大|canada|🇨🇦|澳洲|澳大利亚|australia|🇦🇺|瑞士|switzerland|🇨🇭|瑞典|sweden|🇸🇪|芬兰|finland|🇫🇮|挪威|norway|🇳🇴|爱尔兰|ireland|🇮🇪|意大利|italy|🇮🇹|西班牙|spain|🇪🇸|波兰|poland|🇵🇱|土耳其|turkey|🇹🇷|印度|india|🇮🇳|泰国|thailand|🇹🇭|马来|马来西亚|malaysia|🇲🇾|越南|vietnam|🇻🇳|菲律宾|philippines|🇵🇭|印尼|印度尼西亚|indonesia|🇮🇩|巴西|brazil|🇧🇷|阿根廷|argentina|🇦🇷|墨西哥|mexico|🇲🇽|阿联酋|uae|🇦🇪)/i;
+        const supportedCodes = [
+          'us', 'jp', 'sg', 'tw', 'kr', 'uk', 'gb', 'de', 'fr', 'nl', 'ca', 'au', 'ch', 'se', 'fi', 'ie', 'es', 'pl', 'tr', 'th', 'vn', 'ph', 'br', 'ar', 'mx', 'ae',
+          // 常见支持地区三字码（含机场代码）
+          'lax', 'sjc', 'sea', 'ord', 'dfw', 'ewr', 'jfk', 'iad', 'mia', 'atl', 'sfo', 'bos',
+          'tyo', 'nrt', 'hnd', 'kix', 'osa', 'ngo', 'fuk', 'cts',
+          'sin', 'tpe', 'tsa', 'khh', 'icn', 'gmp', 'pus', 'sel',
+          'lhr', 'lgw', 'lon', 'fra', 'muc', 'ber', 'cdg', 'par', 'ams',
+          'yyz', 'yvr', 'yul', 'syd', 'mel', 'bne', 'zrh', 'arn', 'hel', 'osl',
+          'dub', 'mxp', 'fco', 'mad', 'bcn', 'waw', 'ist', 'bom', 'del', 'maa',
+          'bkk', 'kul', 'sgn', 'han', 'mnl', 'cgk', 'gru', 'eze', 'mex', 'dxb', 'auh'
+        ];
+
+        // 修复「港」误伤「空港」以及「by」误伤「Powered by」
+        const commonBlockedTextRe = /(香港|hong\s*kong|港区|港线|港节点|(?:^|[\s|_\-\[\(【])港(?:[\s|_\-\]\)】0-9]|$)|🇭🇰|澳门|macao|macau|🇲🇴|中国|大陆|国内|china|回国|🇨🇳|俄罗斯|俄国|russia|莫斯科|圣彼得堡|🇷🇺|白俄|belarus|🇧🇾|朝鲜|north\s*korea|🇰🇵|伊朗|iran|🇮🇷|古巴|cuba|🇨🇺|叙利亚|syria|🇸🇾)/i;
+        const commonBlockedCodes = [
+          'hk', 'hkg', 'mo', 'mfm', 'cn', 'pek', 'pkx', 'pvg', 'sha', 'can', 'szx', 'ctu', 'ckg', 'hgh', 'bjs',
+          'ru', 'mow', 'svo', 'dme', 'vko', 'led', 'blr', 'msq', 'kp', 'fnj', 'ir', 'ika', 'thr', 'cu', 'hav', 'sy', 'dam'
+        ];
+
+        const veTextRe = /(委内瑞拉|venezuela|🇻🇪)/i;
+        const veCodes = ['ve', 'ccs'];
+
+        const needGeoCheck = [];
+        for (const p of proxies) {
+          const nm = p.name;
+          if (INFO_NODE_RE.test(nm) || globalNoAiRe.test(nm)) continue;
+          const hasRegionHint =
+            supportedRegionTextRe.test(nm) ||
+            hasCode(nm, supportedCodes) ||
+            commonBlockedTextRe.test(nm) ||
+            hasCode(nm, commonBlockedCodes) ||
+            veTextRe.test(nm) ||
+            hasCode(nm, veCodes);
+          const hasAiHint =
+            globalYesAiRe.test(nm) || gptYesRe.test(nm) || geminiYesRe.test(nm) ||
+            gptNoRe.test(nm) || geminiNoRe.test(nm);
+          if (!hasRegionHint && !hasAiHint) {
+            needGeoCheck.push(p);
+          }
+        }
+
+        const geoMap = new Map();
+        const geoCache = new Map();
+        let geoCheckedCount = 0;
+        if (needGeoCheck.length) {
+          const concurrency = 6;
+          let cursor = 0;
+          const workers = Array.from({ length: Math.min(concurrency, needGeoCheck.length) }, async () => {
+            while (cursor < needGeoCheck.length) {
+              const item = needGeoCheck[cursor++];
+              const cc = await detectServerCountry(item.server, geoCache);
+              if (cc) {
+                geoMap.set(item.name, cc);
+                geoCheckedCount++;
+              }
+            }
+          });
+          await Promise.all(workers);
+        }
+
+        const gptPriority = [], gptNormal = [], gptRejected = [];
+        const geminiPriority = [], geminiNormal = [], geminiRejected = [];
+        const generalAiPriority = [], generalAiNormal = [];
+
+        const gptBlockedCC = new Set(['HK', 'MO', 'CN', 'RU', 'BY', 'KP', 'IR', 'CU', 'SY', 'VE']);
+        const geminiBlockedCC = new Set(['HK', 'MO', 'CN', 'RU', 'BY', 'KP', 'IR', 'CU', 'SY']);
+        const supportedCC = new Set([
+          'US', 'JP', 'SG', 'TW', 'KR', 'UK', 'GB', 'DE', 'FR', 'NL', 'CA', 'AU',
+          'CH', 'SE', 'FI', 'NO', 'IE', 'IT', 'ES', 'PL', 'TR', 'IN', 'TH', 'MY',
+          'VN', 'PH', 'ID', 'BR', 'AR', 'MX', 'AE'
+        ]);
+
+        for (const p of proxies) {
+          const nm = p.name;
+          const cc = geoMap.get(nm) || '';
+
+          if (INFO_NODE_RE.test(nm) || globalNoAiRe.test(nm)) {
+            gptRejected.push(nm);
+            geminiRejected.push(nm);
+            continue;
+          }
+
+          const hasSupportedRegionName = supportedRegionTextRe.test(nm) || hasCode(nm, supportedCodes);
+          const isTransitWithSupportedDest = hasSupportedRegionName && /(中转|专线|入口|->|→|relay|transit)/i.test(nm);
+
+          const isCommonBlockedName = !isTransitWithSupportedDest && (commonBlockedTextRe.test(nm) || hasCode(nm, commonBlockedCodes));
+          const isVeName = !isTransitWithSupportedDest && (veTextRe.test(nm) || hasCode(nm, veCodes));
+
+          const explicitGlobalYes = globalYesAiRe.test(nm);
+          const explicitGptYes = !gptNoRe.test(nm) && (gptYesRe.test(nm) || explicitGlobalYes);
+          const explicitGeminiYes = !geminiNoRe.test(nm) && (geminiYesRe.test(nm) || explicitGlobalYes);
+
+          // 1) ChatGPT 判定
+          const gptBlockedByName = gptNoRe.test(nm) || ((isCommonBlockedName || isVeName) && !explicitGptYes);
+          const gptBlockedByGeo = !hasSupportedRegionName && !explicitGptYes && gptBlockedCC.has(cc);
+
+          if (gptBlockedByName || gptBlockedByGeo) {
+            gptRejected.push(nm);
+          } else if (explicitGptYes || hasSupportedRegionName || supportedCC.has(cc)) {
+            gptPriority.push(nm);
+          } else {
+            gptNormal.push(nm);
+          }
+
+          // 2) Gemini 判定
+          const geminiBlockedByName = geminiNoRe.test(nm) || (isCommonBlockedName && !explicitGeminiYes);
+          const geminiBlockedByGeo = !hasSupportedRegionName && !explicitGeminiYes && geminiBlockedCC.has(cc);
+
+          if (geminiBlockedByName || geminiBlockedByGeo) {
+            geminiRejected.push(nm);
+          } else if (explicitGeminiYes || hasSupportedRegionName || supportedCC.has(cc) || isVeName || cc === 'VE') {
+            geminiPriority.push(nm);
+          } else {
+            geminiNormal.push(nm);
+          }
+
+          // 3) 通用 AI 服务判定
+          const generalBlocked =
+            gptNoRe.test(nm) ||
+            geminiNoRe.test(nm) ||
+            ((isCommonBlockedName || isVeName) && !explicitGlobalYes) ||
+            (!hasSupportedRegionName && !explicitGlobalYes && gptBlockedCC.has(cc));
+
+          if (!generalBlocked) {
+            if (explicitGlobalYes || hasSupportedRegionName || supportedCC.has(cc)) {
+              generalAiPriority.push(nm);
+            } else {
+              generalAiNormal.push(nm);
+            }
+          }
+        }
+
+        const chatgptSupported = [...gptPriority, ...gptNormal];
+        const geminiSupported = [...geminiPriority, ...geminiNormal];
+        const generalAiSupported = [...generalAiPriority, ...generalAiNormal];
+
+        return {
+          chatgptSupported,
+          gptRejected,
+          geminiSupported,
+          geminiRejected,
+          generalAiSupported: generalAiSupported.length
+            ? generalAiSupported
+            : Array.from(new Set([...chatgptSupported, ...geminiSupported])),
+          geoCheckedCount
+        };
+      }
+
+      window.convertAndPush = async function () {
+        if (isSubmitting) return;
+
+        const gistId = sanitizeGistId(gistEl.value);
+        gistEl.value = gistId;
+        const token = tokenEl.value.trim();
+        let raw = inputEl.value.trim();
+
+        if (!gistId || gistId.length < 16) {
+          setStatus('Gist ID 格式不正确，请检查或直接粘贴完整 Gist 链接', true);
+          return;
+        }
+        if (!token) {
+          setStatus('请先填写 GitHub Token', true);
+          return;
+        }
+        if (!raw) {
+          setStatus('请粘贴节点链接或 Base64 订阅内容', true);
+          return;
+        }
+
+        // 检测直接粘贴 HTTP/HTTPS 订阅链接的情况并给出明确提示
+        if (/^https?:\/\/\S+$/i.test(raw)) {
+          setStatus('检测到您粘贴的是订阅网址。受浏览器跨域安全限制，请先在浏览器打开该链接下载文本/Base64 内容，再粘贴到此处转换。', true);
+          return;
+        }
+
+        if (!raw.includes('://')) {
+          try {
+            raw = b64DecodeUtf8(raw);
+          } catch (_) {
+            setStatus('Base64 解码失败，请检查粘贴内容是否完整', true);
+            return;
+          }
+        }
+
+        const proxies = [];
+        const seenNames = new Set();
+        const seenFingerprints = new Set();
+        let dedupCount = 0;
+        const protoStats = {};
+
+        for (const l of raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
+          try {
+            const p = parseLine(l);
+            if (p && p.server && p.port) {
+              const fp = getProxyFingerprint(p);
+              if (seenFingerprints.has(fp)) {
+                dedupCount++;
+                continue;
+              }
+              seenFingerprints.add(fp);
+
+              const base = String(p.name || '').replace(/["'\\\r\n\t]/g, '').trim() || 'Node';
+              let nm = base, i = 1;
+              while (seenNames.has(nm)) nm = `${base}_${i++}`;
+              seenNames.add(nm);
+              p.name = nm;
+              proxies.push(p);
+              protoStats[p.type] = (protoStats[p.type] || 0) + 1;
+            }
+          } catch (_) {}
+        }
+
+        if (!proxies.length) {
+          setStatus('未解析出有效节点，请检查链接格式（支持 vless / vmess / trojan / ss / hy2 / tuic）', true);
+          return;
+        }
+
+        setSubmitting(true);
+        try {
+          setStatus('正在智能检测 ChatGPT / Gemini 节点支持情况...');
+          const allNames = proxies.map(p => p.name);
+          const realNames = proxies.filter(p => !INFO_NODE_RE.test(p.name)).map(p => p.name);
+          const functionalNames = realNames.length ? realNames : allNames;
+          const filteredInfoCount = allNames.length - realNames.length;
+
+          const {
+            chatgptSupported,
+            gptRejected,
+            geminiSupported,
+            geminiRejected,
+            generalAiSupported,
+            geoCheckedCount
+          } = await classifyAiNodes(proxies);
+
+          const chatgptGroupProxies = chatgptSupported.length
+            ? ['⚡ ChatGPT测速', ...chatgptSupported]
+            : ['REJECT'];
+          const geminiGroupProxies = geminiSupported.length
+            ? ['⚡ Gemini测速', ...geminiSupported]
+            : ['REJECT'];
+          const aiServiceGroupProxies = generalAiSupported.length
+            ? ['⚡ AI自动测速', ...generalAiSupported]
+            : ['REJECT'];
+
+          const aiUrlTestGroups = [];
+          if (generalAiSupported.length) {
+            aiUrlTestGroups.push({
+              name: '⚡ AI自动测速',
+              type: 'url-test',
+              url: 'https://chatgpt.com',
+              interval: 300,
+              tolerance: 50,
+              lazy: true,
+              proxies: generalAiSupported
+            });
+          }
+          if (chatgptSupported.length) {
+            aiUrlTestGroups.push({
+              name: '⚡ ChatGPT测速',
+              type: 'url-test',
+              url: 'https://chatgpt.com',
+              interval: 300,
+              tolerance: 50,
+              lazy: true,
+              proxies: chatgptSupported
+            });
+          }
+          if (geminiSupported.length) {
+            aiUrlTestGroups.push({
+              name: '⚡ Gemini测速',
+              type: 'url-test',
+              url: 'https://gemini.google.com',
+              interval: 300,
+              tolerance: 50,
+              lazy: true,
+              proxies: geminiSupported
+            });
+          }
+
+          const proxyGroups = [
+            {
+              name: '🚀 手动选择',
+              type: 'select',
+              proxies: ['♻️ 自动选择', '⚖️ 负载均衡', 'DIRECT', ...allNames]
+            },
+            {
+              name: '♻️ 自动选择',
+              type: 'url-test',
+              url: 'http://www.gstatic.com/generate_204',
+              interval: 300,
+              tolerance: 50,
+              lazy: true,
+              proxies: functionalNames
+            },
+            ...aiUrlTestGroups,
+            {
+              name: '🤖 ChatGPT',
+              type: 'select',
+              proxies: chatgptGroupProxies
+            },
+            {
+              name: '✨ Gemini',
+              type: 'select',
+              proxies: geminiGroupProxies
+            },
+            {
+              name: '🤖 AI服务',
+              type: 'select',
+              proxies: aiServiceGroupProxies
+            },
+            {
+              name: '💬 即时通讯',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT', ...functionalNames]
+            },
+            {
+              name: '🌐 社交媒体',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT', ...functionalNames]
+            },
+            {
+              name: '🚀 GitHub',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT', ...functionalNames]
+            },
+            {
+              name: '🎵 TikTok',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', ...functionalNames]
+            },
+            {
+              name: '📹 YouTube',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT', ...functionalNames]
+            },
+            {
+              name: '🎥 Netflix',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', ...functionalNames]
+            },
+            {
+              name: '📺 流媒体',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT', ...functionalNames]
+            },
+            {
+              name: '⚖️ 负载均衡',
+              type: 'load-balance',
+              url: 'http://www.gstatic.com/generate_204',
+              interval: 300,
+              strategy: 'consistent-hashing',
+              proxies: functionalNames
+            },
+            {
+              name: '🎯 全球直连',
+              type: 'select',
+              proxies: ['DIRECT', '🚀 手动选择']
+            },
+            {
+              name: '🐟 漏网之鱼',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT']
+            }
+          ];
+
+          const cfg = {
+            'mixed-port': 7890,
+            'allow-lan': false,
+            mode: 'rule',
+            ipv6: false,
+            'unified-delay': true,
+            'tcp-concurrent': true,
+            dns: {
+              enable: true,
+              ipv6: false,
+              'enhanced-mode': 'fake-ip',
+              'fake-ip-filter': [
+                '*.lan',
+                '*.local',
+                '*.arpa',
+                'time.*.com',
+                'time.*.gov',
+                'time.*.edu.cn',
+                'time.*.apple.com',
+                'time-ios.apple.com',
+                'ntp.*.com',
+                '*.ntp.org.cn',
+                '+.pool.ntp.org',
+                'localhost.ptlogin2.qq.com',
+                'localhost.sec.qq.com',
+                '+.srv.nintendo.net',
+                '+.stun.playstation.net',
+                'xbox.*.microsoft.com',
+                '+.xboxlive.com',
+                'msftconnecttest.com',
+                'msftncsi.com',
+                '*.msftconnecttest.com',
+                '*.msftncsi.com',
+                '+.market.xiaomi.com',
+                'connectivitycheck.gstatic.com',
+                'detectportal.firefox.com'
+              ],
+              'default-nameserver': ['223.5.5.5', '119.29.29.29'],
+              nameserver: ['https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query'],
+              fallback: ['https://1.1.1.1/dns-query', 'https://dns.google/dns-query'],
+              'fallback-filter': { geoip: true, 'geoip-code': 'CN' }
+            },
+            proxies,
+            'proxy-groups': proxyGroups,
+            rules: [
+              // 局域网与直连
+              'GEOIP,LAN,🎯 全球直连,no-resolve',
+
+              // ChatGPT 专属分流（含语音与 Sora）
+              'DOMAIN-SUFFIX,openai.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,chatgpt.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,oaistatic.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,oaiusercontent.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,auth0.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,sora.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,livekit.cloud,🤖 ChatGPT',
+              'DOMAIN-KEYWORD,openai,🤖 ChatGPT',
+
+              // Gemini / Google AI 专属分流（前置在通用 googleapis.com 之前防止分流分裂）
+              'DOMAIN-SUFFIX,gemini.google.com,✨ Gemini',
+              'DOMAIN-SUFFIX,bard.google.com,✨ Gemini',
+              'DOMAIN-SUFFIX,aistudio.google.com,✨ Gemini',
+              'DOMAIN-SUFFIX,makersuite.google.com,✨ Gemini',
+              'DOMAIN-SUFFIX,notebooklm.google.com,✨ Gemini',
+              'DOMAIN-SUFFIX,notebooklm.google,✨ Gemini',
+              'DOMAIN-SUFFIX,generativelanguage.googleapis.com,✨ Gemini',
+              'DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,✨ Gemini',
+              'DOMAIN-SUFFIX,robinfrontend-pa.googleapis.com,✨ Gemini',
+              'DOMAIN-SUFFIX,proactivebackend-pa.googleapis.com,✨ Gemini',
+              'DOMAIN-SUFFIX,geller-pa.googleapis.com,✨ Gemini',
+              'DOMAIN-SUFFIX,aisandbox-pa.googleapis.com,✨ Gemini',
+              'DOMAIN-SUFFIX,deepmind.com,✨ Gemini',
+              'DOMAIN-SUFFIX,deepmind.google,✨ Gemini',
+              'DOMAIN-KEYWORD,generativelanguage,✨ Gemini',
+
+              // 其他海外 AI 服务（Claude / Perplexity / Cursor / Copilot / Grok / Midjourney）
+              'DOMAIN-SUFFIX,anthropic.com,🤖 AI服务',
+              'DOMAIN-SUFFIX,claude.ai,🤖 AI服务',
+              'DOMAIN-SUFFIX,claude.com,🤖 AI服务',
+              'DOMAIN-SUFFIX,perplexity.ai,🤖 AI服务',
+              'DOMAIN-SUFFIX,pplx.ai,🤖 AI服务',
+              'DOMAIN-SUFFIX,x.ai,🤖 AI服务',
+              'DOMAIN-SUFFIX,grok.com,🤖 AI服务',
+              'DOMAIN-SUFFIX,copilot.microsoft.com,🤖 AI服务',
+              'DOMAIN-SUFFIX,midjourney.com,🤖 AI服务',
+              'DOMAIN-SUFFIX,poe.com,🤖 AI服务',
+              'DOMAIN-SUFFIX,huggingface.co,🤖 AI服务',
+              'DOMAIN-SUFFIX,cursor.com,🤖 AI服务',
+              'DOMAIN-SUFFIX,cursor.sh,🤖 AI服务',
+              'DOMAIN-SUFFIX,cursorapi.com,🤖 AI服务',
+
+              // GitHub
+              'DOMAIN-SUFFIX,github.com,🚀 GitHub',
+              'DOMAIN-SUFFIX,githubusercontent.com,🚀 GitHub',
+              'DOMAIN-SUFFIX,githubassets.com,🚀 GitHub',
+              'DOMAIN-SUFFIX,github.io,🚀 GitHub',
+              'DOMAIN-KEYWORD,github,🚀 GitHub',
+
+              // 即时通讯（Telegram / WhatsApp / Discord / Line）
+              'DOMAIN-SUFFIX,t.me,💬 即时通讯',
+              'DOMAIN-SUFFIX,tdesktop.com,💬 即时通讯',
+              'DOMAIN-SUFFIX,telegra.ph,💬 即时通讯',
+              'DOMAIN-SUFFIX,telegram.me,💬 即时通讯',
+              'DOMAIN-SUFFIX,telegram.org,💬 即时通讯',
+              'DOMAIN-SUFFIX,whatsapp.com,💬 即时通讯',
+              'DOMAIN-SUFFIX,whatsapp.net,💬 即时通讯',
+              'DOMAIN-SUFFIX,discord.com,💬 即时通讯',
+              'DOMAIN-SUFFIX,discordapp.com,💬 即时通讯',
+              'DOMAIN-SUFFIX,discord.gg,💬 即时通讯',
+              'DOMAIN-SUFFIX,line.me,💬 即时通讯',
+              'IP-CIDR,91.108.4.0/22,💬 即时通讯,no-resolve',
+              'IP-CIDR,91.108.8.0/22,💬 即时通讯,no-resolve',
+              'IP-CIDR,91.108.12.0/22,💬 即时通讯,no-resolve',
+              'IP-CIDR,91.108.16.0/22,💬 即时通讯,no-resolve',
+              'IP-CIDR,91.108.56.0/22,💬 即时通讯,no-resolve',
+              'IP-CIDR,149.154.160.0/20,💬 即时通讯,no-resolve',
+
+              // 社交媒体（X / Twitter / Instagram / Facebook / Reddit）
+              'DOMAIN-SUFFIX,x.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,twitter.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,twimg.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,instagram.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,cdninstagram.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,facebook.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,fbcdn.net,🌐 社交媒体',
+              'DOMAIN-SUFFIX,reddit.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,redd.it,🌐 社交媒体',
+
+              // TikTok
+              'DOMAIN-SUFFIX,tiktok.com,🎵 TikTok',
+              'DOMAIN-SUFFIX,tiktokv.com,🎵 TikTok',
+              'DOMAIN-SUFFIX,tiktokcdn.com,🎵 TikTok',
+              'DOMAIN-SUFFIX,byteoversea.com,🎵 TikTok',
+              'DOMAIN-SUFFIX,ibytedtos.com,🎵 TikTok',
+              'DOMAIN-SUFFIX,muscdn.com,🎵 TikTok',
+              'DOMAIN-KEYWORD,tiktok,🎵 TikTok',
+
+              // YouTube
+              'DOMAIN-SUFFIX,youtube.com,📹 YouTube',
+              'DOMAIN-SUFFIX,youtu.be,📹 YouTube',
+              'DOMAIN-SUFFIX,ytimg.com,📹 YouTube',
+              'DOMAIN-SUFFIX,googlevideo.com,📹 YouTube',
+              'DOMAIN-SUFFIX,yt3.ggpht.com,📹 YouTube',
+              'DOMAIN-KEYWORD,youtube,📹 YouTube',
+
+              // Netflix
+              'DOMAIN-SUFFIX,netflix.com,🎥 Netflix',
+              'DOMAIN-SUFFIX,netflix.net,🎥 Netflix',
+              'DOMAIN-SUFFIX,nflxext.com,🎥 Netflix',
+              'DOMAIN-SUFFIX,nflximg.com,🎥 Netflix',
+              'DOMAIN-SUFFIX,nflximg.net,🎥 Netflix',
+              'DOMAIN-SUFFIX,nflxso.net,🎥 Netflix',
+              'DOMAIN-SUFFIX,nflxvideo.net,🎥 Netflix',
+              'DOMAIN-KEYWORD,netflix,🎥 Netflix',
+
+              // 其他国际流媒体（HBO / Disney+ / Spotify / Twitch）
+              'DOMAIN-SUFFIX,hbo.com,📺 流媒体',
+              'DOMAIN-SUFFIX,hbomax.com,📺 流媒体',
+              'DOMAIN-SUFFIX,max.com,📺 流媒体',
+              'DOMAIN-SUFFIX,disneyplus.com,📺 流媒体',
+              'DOMAIN-SUFFIX,dssott.com,📺 流媒体',
+              'DOMAIN-SUFFIX,spotify.com,📺 流媒体',
+              'DOMAIN-SUFFIX,scdn.co,📺 流媒体',
+              'DOMAIN-SUFFIX,twitch.tv,📺 流媒体',
+
+              // Google 常规服务
+              'DOMAIN-SUFFIX,google.com,🚀 手动选择',
+              'DOMAIN-SUFFIX,googleapis.com,🚀 手动选择',
+              'DOMAIN-SUFFIX,gstatic.com,🚀 手动选择',
+              'DOMAIN-SUFFIX,gmail.com,🚀 手动选择',
+
+              // 国内直连与兜底
+              'DOMAIN-SUFFIX,cn,🎯 全球直连',
+              'GEOIP,CN,🎯 全球直连',
+              'MATCH,🐟 漏网之鱼'
+            ]
+          };
+
+          setStatus('正在更新私密 Gist...');
+          const res = await fetchWithTimeout(
+            `https://api.github.com/gists/${gistId}`,
+            {
+              method: 'PATCH',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                files: {
+                  'clash.yaml': { content: JSON.stringify(cfg, null, 2) }
+                }
+              })
+            },
+            15000
+          );
+
+          if (res.ok) {
+            const data = await res.json();
+            currentRawUrl = toLatestGistRawUrl(data.files['clash.yaml'].raw_url);
+            localStorage.setItem(KEY_GIST, gistId);
+            localStorage.setItem(KEY_RAW_URL, currentRawUrl);
+
+            const protoDetail = Object.entries(protoStats).map(([k, v]) => `${k} ${v}`).join(' / ');
+            const extraNote = [
+              dedupCount ? `已去重 ${dedupCount} 条` : '',
+              filteredInfoCount ? `测速组已过滤 ${filteredInfoCount} 个提示节点` : ''
+            ].filter(Boolean).join('，');
+
+            setStatus(`更新成功 [${formatNow()}]（共 ${proxies.length} 个节点 [${protoDetail}]，${proxyGroups.length} 个策略组${extraNote ? `，${extraNote}` : ''}）`);
+
+            aiSummaryEl.style.display = 'block';
+            const gptText = chatgptSupported.length
+              ? `🤖 ChatGPT 组：已收录 ${chatgptSupported.length} 个支持节点${gptRejected.length ? `（已排除 ${gptRejected.length} 个：${gptRejected.join('、')}）` : ''}`
+              : `🤖 ChatGPT 组：无支持节点（已设为 REJECT，原 ${gptRejected.length} 个不支持节点均未收录）`;
+            const geminiText = geminiSupported.length
+              ? `✨ Gemini 组：已收录 ${geminiSupported.length} 个支持节点${geminiRejected.length ? `（已排除 ${geminiRejected.length} 个：${geminiRejected.join('、')}）` : ''}`
+              : `✨ Gemini 组：无支持节点（已设为 REJECT，原 ${geminiRejected.length} 个不支持节点均未收录）`;
+            const geoNote = geoCheckedCount ? `\n🌐 其中 ${geoCheckedCount} 个无地区名称节点已通过服务器 IP 归属地自动判定。` : '';
+            aiSummaryEl.textContent = `${gptText}\n${geminiText}${geoNote}`;
+
+            urlEl.textContent = currentRawUrl;
+            copyBtn.style.display = 'block';
+          } else {
+            const err = await res.json().catch(() => ({}));
+            if (res.status === 401) {
+              setStatus('更新失败（HTTP 401）：GitHub Token 无效或已过期，请检查 Token', true);
+            } else if (res.status === 403) {
+              setStatus('更新失败（HTTP 403）：Token 缺少 gist 写入权限或触发接口频率限制', true);
+            } else if (res.status === 404) {
+              setStatus('更新失败（HTTP 404）：未找到该 Gist ID，或当前 Token 无权访问此私密 Gist', true);
+            } else {
+              setStatus(`更新失败（HTTP ${res.status}）：${err.message || '未知错误'}`, true);
+            }
+          }
+        } catch (e) {
+          if (e && e.name === 'AbortError') {
+            setStatus('网络请求超时（15 秒），请检查网络连接或 GitHub 访问是否正常', true);
+          } else {
+            setStatus(`网络请求失败：${e.message}`, true);
+          }
+        } finally {
+          setSubmitting(false);
+        }
+      };
+    })();
+  </script>
+</body>
+</html>
