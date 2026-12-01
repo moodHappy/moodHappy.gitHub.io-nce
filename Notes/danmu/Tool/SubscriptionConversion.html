@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google" content="notranslate" />
   <title>私密 Gist 订阅转换（标准 YAML + 全协议 + FlClash 修复版）</title>
   <style>
     :root {
@@ -121,7 +122,7 @@
   </style>
 </head>
 <body class="notranslate" translate="no" data-relingo-block="true">
-  <div id="app-root" class="notranslate" translate="no">
+  <div id="app-root" class="notranslate" translate="no" data-relingo-block="true">
     <div class="row">
       <input
         id="gistId"
@@ -177,29 +178,49 @@
     (function () {
       'use strict';
 
-      // 隔离外部翻译/划词脚本及 relingo 等扩展对页面 DOM 的注入干扰
+      // 隔离 relingo 等外部划词/翻译扩展的 DOM 注入与干扰
       const root = document.getElementById('app-root');
+
+      function isExtensionNode(node) {
+        if (!node || node.nodeType !== 1) return false;
+        if (node === root || root.contains(node)) return false;
+        const tag = (node.tagName || '').toLowerCase();
+        if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'meta') return false;
+        const cls = String(node.className || '').toLowerCase();
+        const id = String(node.id || '').toLowerCase();
+        if (
+          tag.includes('relingo') ||
+          cls.includes('relingo') ||
+          id.includes('relingo') ||
+          node.hasAttribute('data-relingo') ||
+          node.hasAttribute('data-relingo-block')
+        ) {
+          return true;
+        }
+        return true;
+      }
+
       const observer = new MutationObserver((mutations) => {
         for (const m of mutations) {
           for (const node of m.addedNodes) {
-            if (node.nodeType === 1 && !node.closest('#app-root')) {
-              const tag = (node.tagName || '').toLowerCase();
-              const cls = String(node.className || '');
-              const id = String(node.id || '');
-              if (
-                tag === 'relingo-host' ||
-                cls.includes('relingo') ||
-                id.includes('relingo') ||
-                node.hasAttribute('data-relingo') ||
-                !['script', 'style', 'link'].includes(tag)
-              ) {
-                node.remove();
-              }
+            if (isExtensionNode(node)) {
+              try { node.remove(); } catch (_) {}
+            }
+          }
+          if (m.type === 'attributes' && m.target && m.target !== document.documentElement) {
+            const t = m.target;
+            if (!root.contains(t) && t !== document.body && t.tagName && !['HTML', 'HEAD', 'BODY', 'STYLE', 'SCRIPT', 'LINK', 'META'].includes(t.tagName)) {
+              try { t.remove(); } catch (_) {}
             }
           }
         }
       });
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      observer.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-relingo']
+      });
 
       const gistEl = document.getElementById('gistId');
       const tokenEl = document.getElementById('token');
@@ -339,7 +360,7 @@
         }
       };
 
-      // 标准 YAML 序列化器（纯 YAML 语法，确保 Mihomo / FlClash 严格解析通过）
+      // 标准 YAML 序列化器
       function yamlScalar(v) {
         if (v === null || v === undefined) return 'null';
         if (typeof v === 'boolean') return v ? 'true' : 'false';
@@ -362,7 +383,24 @@
         return s;
       }
 
-      function toYaml(val, indent = 0) {
+      function cleanObject(val) {
+        if (Array.isArray(val)) {
+          return val.map(cleanObject).filter(v => v !== undefined);
+        }
+        if (val !== null && typeof val === 'object') {
+          const out = {};
+          for (const [k, v] of Object.entries(val)) {
+            if (v === undefined) continue;
+            const cv = cleanObject(v);
+            if (cv !== undefined) out[k] = cv;
+          }
+          return out;
+        }
+        return val;
+      }
+
+      function toYaml(rawVal, indent = 0) {
+        const val = indent === 0 ? cleanObject(rawVal) : rawVal;
         const pad = ' '.repeat(indent);
         if (Array.isArray(val)) {
           if (!val.length) return `${pad}[]`;
@@ -1038,8 +1076,8 @@
       async function resolveIp(host) {
         if (isIpAddress(host)) return stripBrackets(host);
         const endpoints = [
-          `https://dns.alidns.com/resolve?name=${encodeURIComponent(host)}&type=1`,
-          `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`
+          `https://223.5.5.5/resolve?name=${encodeURIComponent(host)}&type=1`,
+          `https://1.1.1.1/dns-query?name=${encodeURIComponent(host)}&type=A`
         ];
         for (const url of endpoints) {
           try {
@@ -1311,7 +1349,7 @@
             geoCheckedCount
           } = await classifyAiNodes(proxies);
 
-          const testUrl = 'https://www.gstatic.com/generate_204';
+          const testUrl = 'http://cp.cloudflare.com/generate_204';
 
           const proxyGroups = [
             {
@@ -1397,7 +1435,7 @@
             }
           ];
 
-          // 兼容 FlClash / Mihomo 的稳健 DNS 与规则配置
+          // 兼容 FlClash / Mihomo 的稳健 DNS 与规则配置（使用直连 IP / IP-DoH 避免域名引导卡死）
           const cfg = {
             'mixed-port': 7890,
             'allow-lan': false,
@@ -1440,14 +1478,12 @@
               'proxy-server-nameserver': [
                 '223.5.5.5',
                 '119.29.29.29',
-                'https://dns.alidns.com/dns-query',
-                'https://doh.pub/dns-query'
+                'https://223.5.5.5/dns-query'
               ],
               nameserver: [
                 '223.5.5.5',
                 '119.29.29.29',
-                'https://dns.alidns.com/dns-query',
-                'https://doh.pub/dns-query'
+                'https://223.5.5.5/dns-query'
               ]
             },
             proxies,
