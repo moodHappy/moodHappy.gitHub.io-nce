@@ -40,7 +40,7 @@
       line-height: 1.5;
     }
     .row { display: flex; gap: 8px; margin-bottom: 10px; }
-    input, textarea, button {
+    input[type="text"], input[type="password"], textarea, button {
       width: 100%;
       border-radius: 8px;
       border: 1px solid var(--border);
@@ -52,9 +52,25 @@
     textarea {
       height: 165px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
       resize: vertical;
     }
+    .opt-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 0.84rem;
+      color: var(--sub);
+      user-select: none;
+    }
+    .opt-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    .opt-row label { cursor: pointer; }
     button {
       border: none;
       font-weight: 600;
@@ -150,8 +166,13 @@
       autocomplete="off"
       autocorrect="off"
       spellcheck="false"
-      placeholder="粘贴节点链接（vless / vmess / trojan / ss / hy2 / tuic）或 Base64 订阅内容..."
+      placeholder="粘贴节点链接（vless / vmess / trojan / ss / hy2 / tuic / anytls）或 Base64 订阅内容..."
     ></textarea>
+
+    <div class="opt-row">
+      <input type="checkbox" id="skipCert" />
+      <label for="skipCert">强制跳过 TLS 证书验证（skip-cert-verify，中转/自签节点若超时可勾选）</label>
+    </div>
 
     <div class="row">
       <button type="button" id="clearBtn" class="btn-clear" onclick="clearInput()">清空输入</button>
@@ -181,6 +202,7 @@
       const gistEl = document.getElementById('gistId');
       const tokenEl = document.getElementById('token');
       const inputEl = document.getElementById('input');
+      const skipCertEl = document.getElementById('skipCert');
       const msgEl = document.getElementById('msg');
       const aiSummaryEl = document.getElementById('aiSummary');
       const urlEl = document.getElementById('urlPreview');
@@ -196,6 +218,7 @@
       const KEY_TOKEN = 'sub_gist_token_v2';
       const KEY_RAW_URL = 'sub_last_raw_url_v2';
       const KEY_INSTANT_URL = 'sub_last_instant_url_v2';
+      const KEY_SKIP_CERT = 'sub_skip_cert_v2';
 
       let isSubmitting = false;
 
@@ -248,6 +271,11 @@
       } else {
         localStorage.removeItem(KEY_TOKEN);
       }
+
+      skipCertEl.checked = localStorage.getItem(KEY_SKIP_CERT) === '1';
+      skipCertEl.addEventListener('change', () => {
+        localStorage.setItem(KEY_SKIP_CERT, skipCertEl.checked ? '1' : '0');
+      });
 
       if (currentRawUrl) {
         urlEl.textContent = `永久订阅：${currentRawUrl}`;
@@ -323,12 +351,14 @@
         const s = String(v);
         if (
           s === '' ||
-          /^(true|false|yes|no|on|off|null|~)$/i.test(s) ||
+          /^(true|false|yes|no|y|n|on|off|null|~|\.inf|-\.inf|\.nan)$/i.test(s) ||
           /^[+-]?\d+(\.\d+)?$/.test(s) ||
+          /^0[xbo][0-9a-fA-F_]+$/i.test(s) ||
           !/^[a-zA-Z0-9._/:@-]+$/.test(s) ||
           s.includes(': ') ||
           s.includes('#') ||
           s.startsWith('-') ||
+          s.startsWith(':') ||
           s.startsWith('@') ||
           s.startsWith('[') ||
           s.startsWith('{')
@@ -444,6 +474,41 @@
         const s = String(rawHost || '').trim();
         if (!s) return '';
         return s.split(',')[0].trim();
+      }
+
+      function buildWsOpts(rawPath, rawHost, tlsSniFallback = '', isHttpUpgrade = false) {
+        let pathStr = normalizeWsPath(rawPath);
+        let maxEarlyData = 0;
+
+        const qIdx = pathStr.indexOf('?');
+        if (qIdx !== -1) {
+          const basePath = pathStr.slice(0, qIdx) || '/';
+          const queryPart = pathStr.slice(qIdx + 1);
+          const params = new URLSearchParams(queryPart);
+          const edRaw = params.get('ed');
+          if (edRaw !== null) {
+            const edNum = parseInt(edRaw, 10);
+            if (Number.isFinite(edNum) && edNum > 0) {
+              maxEarlyData = edNum;
+            }
+            params.delete('ed');
+            const rest = params.toString();
+            pathStr = rest ? `${basePath}?${rest}` : basePath;
+          }
+        }
+
+        const wsOpts = { path: pathStr };
+        const explicitHost = normalizeWsHost(rawHost);
+        const sniHost = !isIpAddress(tlsSniFallback) ? String(tlsSniFallback || '').trim() : '';
+        const wsHost = explicitHost || sniHost;
+        if (wsHost) wsOpts.headers = { Host: wsHost };
+
+        if (maxEarlyData > 0) {
+          wsOpts['max-early-data'] = maxEarlyData;
+          wsOpts['early-data-header-name'] = 'Sec-WebSocket-Protocol';
+        }
+        if (isHttpUpgrade) wsOpts['v2ray-http-upgrade'] = true;
+        return wsOpts;
       }
 
       function parseListParam(val) {
@@ -564,11 +629,12 @@
 
         if (net === 'ws' || net === 'httpupgrade') {
           p.network = 'ws';
-          const wsOpts = { path: normalizeWsPath(pathRaw) };
-          const wsHost = normalizeWsHost(hostRaw || (!isIpAddress(sniRaw) ? sniRaw : '') || (!isIpAddress(server) ? server : ''));
-          if (wsHost) wsOpts.headers = { Host: wsHost };
-          if (net === 'httpupgrade') wsOpts['v2ray-http-upgrade'] = true;
-          p['ws-opts'] = wsOpts;
+          p['ws-opts'] = buildWsOpts(
+            pathRaw,
+            hostRaw,
+            p.tls ? sniRaw : '',
+            net === 'httpupgrade'
+          );
           return;
         }
 
@@ -609,7 +675,7 @@
 
       function normalizeVmessCipher(rawCipher) {
         const c = String(rawCipher || 'auto').trim().toLowerCase();
-        const allowed = new Set(['auto', 'aes-128-gcm', 'chacha20-poly1305', 'none']);
+        const allowed = new Set(['auto', 'aes-128-gcm', 'chacha20-poly1305', 'none', 'zero']);
         if (!c || c === 'default') return 'auto';
         return allowed.has(c) ? c : 'auto';
       }
@@ -751,27 +817,24 @@
           if (hasTls) p.tls = true;
 
           const hostParam = normalizeWsHost(q.get('obfsParam') || q.get('host'));
+          const peerParam = String(q.get('peer') || q.get('sni') || '').trim();
           if (net === 'ws') {
             p.network = 'ws';
-            const wsOpts = { path: normalizeWsPath(safeDecode(q.get('path') || '')) };
-            const effectiveHost = hostParam || (!isIpAddress(server) ? server : '');
-            if (effectiveHost) wsOpts.headers = { Host: effectiveHost };
-            p['ws-opts'] = wsOpts;
+            p['ws-opts'] = buildWsOpts(safeDecode(q.get('path') || ''), hostParam, hasTls ? peerParam : '', false);
           } else if (net === 'http') {
             p.network = 'http';
             const httpOpts = {
               method: 'GET',
               path: [normalizeWsPath(safeDecode(q.get('path') || ''))]
             };
-            const effectiveHost = hostParam || (!isIpAddress(server) ? server : '');
-            if (effectiveHost) httpOpts.headers = { Host: [effectiveHost] };
+            if (hostParam) httpOpts.headers = { Host: [hostParam] };
             p['http-opts'] = httpOpts;
           } else {
             p.network = 'tcp';
           }
 
           if (hasTls) {
-            const sniVal = (q.get('peer') || q.get('sni') || hostParam || (!isIpAddress(server) ? server : '')).trim();
+            const sniVal = (peerParam || hostParam || (!isIpAddress(server) ? server : '')).trim();
             if (sniVal) p.servername = sniVal;
             if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
               p['skip-cert-verify'] = true;
@@ -806,7 +869,6 @@
 
         const rawHost = String(d.host || '').trim();
         const rawSni = String(d.sni || '').trim();
-        const fallbackHost = normalizeWsHost(rawHost) || (!isIpAddress(rawSni) ? rawSni : '') || (!isIpAddress(server) ? server : '');
 
         if (net === 'tcp' && headerType === 'http') {
           p.network = 'http';
@@ -819,10 +881,12 @@
           p['http-opts'] = httpOpts;
         } else if (net === 'ws' || net === 'httpupgrade') {
           p.network = 'ws';
-          const wsOpts = { path: normalizeWsPath(d.path) };
-          if (fallbackHost) wsOpts.headers = { Host: fallbackHost };
-          if (net === 'httpupgrade') wsOpts['v2ray-http-upgrade'] = true;
-          p['ws-opts'] = wsOpts;
+          p['ws-opts'] = buildWsOpts(
+            d.path,
+            rawHost,
+            hasTls ? rawSni : '',
+            net === 'httpupgrade'
+          );
         } else if (net === 'h2' || net === 'http') {
           p.network = 'h2';
           p['h2-opts'] = {
@@ -886,7 +950,35 @@
 
           const net = (q.get('type') || 'tcp').trim().toLowerCase();
           if (net !== 'tcp' && net !== 'raw') {
+            p.tls = true;
             applyUriTransport(p, net, q, server, false, false);
+            delete p.tls;
+          }
+          return p;
+        }
+
+        if (line.startsWith('anytls://')) {
+          const u = new URL(line), q = u.searchParams;
+          const server = stripBrackets(u.hostname);
+          const port = parsePort(u.port, 443);
+          const password = u.password
+            ? `${safeDecode(u.username)}:${safeDecode(u.password)}`
+            : safeDecode(u.username);
+          const p = {
+            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            type: 'anytls',
+            server,
+            port,
+            password,
+            udp: true
+          };
+          const sniVal = (q.get('sni') || q.get('peer') || '').trim();
+          if (sniVal) p.sni = sniVal;
+          if (q.get('fp')) p['client-fingerprint'] = q.get('fp');
+          const alpn = parseListParam(q.get('alpn'));
+          if (alpn.length) p.alpn = alpn;
+          if (isTruthyParam(q.get('insecure')) || isTruthyParam(q.get('allowInsecure'))) {
+            p['skip-cert-verify'] = true;
           }
           return p;
         }
@@ -1254,6 +1346,7 @@
           }
         }
 
+        const forceSkipCert = !!skipCertEl.checked;
         const proxies = [];
         const seenNames = new Set();
         const seenFingerprints = new Set();
@@ -1264,6 +1357,9 @@
           try {
             const p = parseLine(l);
             if (p && p.server && p.port) {
+              if (forceSkipCert && (p.tls === true || ['trojan', 'hysteria2', 'tuic', 'anytls'].includes(p.type))) {
+                p['skip-cert-verify'] = true;
+              }
               const fp = getProxyFingerprint(p);
               if (seenFingerprints.has(fp)) {
                 dedupCount++;
@@ -1271,7 +1367,7 @@
               }
               seenFingerprints.add(fp);
 
-              const base = String(p.name || '').replace(/["'\\\r\n\t]/g, '').trim() || 'Node';
+              const base = String(p.name || '').replace(/[\x00-\x1f\x7f"'\\]/g, '').trim() || 'Node';
               let nm = base, i = 1;
               while (seenNames.has(nm)) nm = `${base}_${i++}`;
               seenNames.add(nm);
@@ -1283,7 +1379,7 @@
         }
 
         if (!proxies.length) {
-          setStatus('未解析出有效节点，请检查链接格式（支持 vless / vmess / trojan / ss / hy2 / tuic）', true);
+          setStatus('未解析出有效节点，请检查链接格式（支持 vless / vmess / trojan / ss / hy2 / tuic / anytls）', true);
           return;
         }
 
@@ -1399,7 +1495,11 @@
             'tcp-concurrent': true,
             dns: {
               enable: true,
+              listen: '0.0.0.0:1053',
               ipv6: false,
+              'use-hosts': true,
+              'use-system-hosts': true,
+              'respect-rules': false,
               'enhanced-mode': 'fake-ip',
               'fake-ip-range': '198.18.0.1/16',
               'fake-ip-filter': [
@@ -1430,15 +1530,27 @@
               ],
               'default-nameserver': ['223.5.5.5', '119.29.29.29'],
               'proxy-server-nameserver': [
+                'https://doh.pub/dns-query',
+                'https://dns.alidns.com/dns-query',
+                'https://223.5.5.5/dns-query',
                 '223.5.5.5',
-                '119.29.29.29',
-                'https://223.5.5.5/dns-query'
+                '119.29.29.29'
               ],
               nameserver: [
+                'https://doh.pub/dns-query',
+                'https://dns.alidns.com/dns-query',
                 '223.5.5.5',
-                '119.29.29.29',
-                'https://223.5.5.5/dns-query'
-              ]
+                '119.29.29.29'
+              ],
+              fallback: [
+                'https://dns.cloudflare.com/dns-query',
+                'https://dns.google/dns-query'
+              ],
+              'fallback-filter': {
+                geoip: true,
+                'geoip-code': 'CN',
+                ipcidr: ['240.0.0.0/4']
+              }
             },
             proxies,
             'proxy-groups': proxyGroups,
