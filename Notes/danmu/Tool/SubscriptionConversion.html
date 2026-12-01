@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>私密 Gist 订阅转换（全协议 VLESS/VMess + 精简 AI 分流）</title>
+  <title>私密 Gist 订阅转换（标准 YAML + 全协议 + FlClash 修复版）</title>
   <style>
     :root {
       --bg: #F5F0E1;
@@ -12,6 +12,7 @@
       --sub: #666666;
       --border: #DCD6C8;
       --accent: #2B5B84;
+      --accent-alt: #5C6BC0;
       --ok: #2E7D32;
       --err: #C62828;
       --tag-bg: #EAE4D3;
@@ -24,6 +25,7 @@
         --sub: #999999;
         --border: #333333;
         --accent: #4A90E2;
+        --accent-alt: #7986CB;
         --ok: #4CAF50;
         --err: #EF5350;
         --tag-bg: #2A2A2A;
@@ -63,12 +65,9 @@
     button:disabled { opacity: 0.55; cursor: not-allowed; }
     .btn-push { background: var(--ok); color: #fff; flex: 2; }
     .btn-clear { background: var(--card); color: var(--text); border: 1px solid var(--border); flex: 1; }
-    .btn-copy {
-      background: var(--accent);
-      color: #fff;
-      margin-top: 8px;
-      display: none;
-    }
+    .btn-row { display: none; gap: 8px; margin-top: 8px; }
+    .btn-copy { background: var(--accent); color: #fff; flex: 1; font-size: 0.85rem; }
+    .btn-instant { background: var(--accent-alt); color: #fff; flex: 1; font-size: 0.85rem; }
     .status-box {
       margin-top: 10px;
       padding: 10px 12px;
@@ -93,9 +92,31 @@
     #urlPreview {
       margin-top: 6px;
       font-family: monospace;
-      font-size: 0.80rem;
+      font-size: 0.78rem;
       color: var(--sub);
       user-select: all;
+    }
+    #yamlDetails {
+      margin-top: 8px;
+      display: none;
+      font-size: 0.80rem;
+    }
+    #yamlDetails summary {
+      cursor: pointer;
+      color: var(--sub);
+      user-select: none;
+    }
+    #yamlPreview {
+      margin-top: 6px;
+      max-height: 240px;
+      overflow: auto;
+      padding: 8px;
+      border-radius: 6px;
+      background: var(--tag-bg);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
+      white-space: pre;
+      word-break: normal;
     }
   </style>
 </head>
@@ -141,7 +162,14 @@
       <div id="msg">准备就绪</div>
       <div id="aiSummary"></div>
       <div id="urlPreview"></div>
-      <button type="button" id="copyBtn" class="btn-copy" onclick="copySubUrl()">一键复制订阅链接</button>
+      <div id="copyBtnRow" class="btn-row">
+        <button type="button" id="copyBtn" class="btn-copy" onclick="copySubUrl(false)">复制永久链接（5分钟缓存）</button>
+        <button type="button" id="copyInstantBtn" class="btn-instant" onclick="copySubUrl(true)">复制即时链接（0秒生效）</button>
+      </div>
+      <details id="yamlDetails">
+        <summary>查看生成的标准 YAML 配置（核对节点用）</summary>
+        <pre id="yamlPreview"></pre>
+      </details>
     </div>
   </div>
 
@@ -168,13 +196,18 @@
       const msgEl = document.getElementById('msg');
       const aiSummaryEl = document.getElementById('aiSummary');
       const urlEl = document.getElementById('urlPreview');
+      const copyBtnRow = document.getElementById('copyBtnRow');
       const copyBtn = document.getElementById('copyBtn');
+      const copyInstantBtn = document.getElementById('copyInstantBtn');
+      const yamlDetails = document.getElementById('yamlDetails');
+      const yamlPreview = document.getElementById('yamlPreview');
       const clearBtn = document.getElementById('clearBtn');
       const pushBtn = document.getElementById('pushBtn');
 
       const KEY_GIST = 'sub_gist_id_v2';
       const KEY_TOKEN = 'sub_gist_token_v2';
       const KEY_RAW_URL = 'sub_last_raw_url_v2';
+      const KEY_INSTANT_URL = 'sub_last_instant_url_v2';
 
       let isSubmitting = false;
 
@@ -200,11 +233,17 @@
       }
 
       let currentRawUrl = toLatestGistRawUrl(localStorage.getItem(KEY_RAW_URL) || '');
+      let currentInstantUrl = localStorage.getItem(KEY_INSTANT_URL) || '';
+
       if (isValidUrl(currentRawUrl)) {
         localStorage.setItem(KEY_RAW_URL, currentRawUrl);
       } else {
         currentRawUrl = '';
         localStorage.removeItem(KEY_RAW_URL);
+      }
+      if (!isValidUrl(currentInstantUrl)) {
+        currentInstantUrl = currentRawUrl;
+        localStorage.removeItem(KEY_INSTANT_URL);
       }
 
       const savedGist = sanitizeGistId(localStorage.getItem(KEY_GIST) || '');
@@ -223,8 +262,8 @@
       }
 
       if (currentRawUrl) {
-        urlEl.textContent = currentRawUrl;
-        copyBtn.style.display = 'block';
+        urlEl.textContent = `永久订阅：${currentRawUrl}`;
+        copyBtnRow.style.display = 'flex';
       }
 
       gistEl.addEventListener('input', () => {
@@ -264,14 +303,16 @@
         inputEl.focus();
       };
 
-      window.copySubUrl = async function () {
-        if (!currentRawUrl) return;
+      window.copySubUrl = async function (useInstant) {
+        const targetUrl = useInstant ? (currentInstantUrl || currentRawUrl) : currentRawUrl;
+        const btn = useInstant ? copyInstantBtn : copyBtn;
+        if (!targetUrl) return;
         try {
           if (navigator.clipboard && window.isSecureContext) {
-            await navigator.clipboard.writeText(currentRawUrl);
+            await navigator.clipboard.writeText(targetUrl);
           } else {
             const ta = document.createElement('textarea');
-            ta.value = currentRawUrl;
+            ta.value = targetUrl;
             ta.style.position = 'fixed';
             ta.style.opacity = '0';
             root.appendChild(ta);
@@ -279,13 +320,68 @@
             document.execCommand('copy');
             ta.remove();
           }
-          const oldText = copyBtn.textContent;
-          copyBtn.textContent = '已复制到剪贴板 ✓';
-          setTimeout(() => { copyBtn.textContent = oldText; }, 1800);
+          const oldText = btn.textContent;
+          btn.textContent = '已复制 ✓';
+          setTimeout(() => { btn.textContent = oldText; }, 1800);
         } catch (_) {
-          setStatus('复制失败，请长按下方链接手动复制', true);
+          setStatus('复制失败，请手动复制上方链接', true);
         }
       };
+
+      // 标准 YAML 序列化器（输出纯正 Clash/Mihomo YAML，避免 JSON 兼容问题）
+      function yamlScalar(v) {
+        if (v === null || v === undefined) return 'null';
+        if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+        const s = String(v);
+        if (
+          s === '' ||
+          /^(true|false|yes|no|on|off|null|~)$/i.test(s) ||
+          /^-?\d+(\.\d+)?$/.test(s) ||
+          !/^[a-zA-Z0-9._/:@-]+$/.test(s) ||
+          s.includes(': ') ||
+          s.startsWith('-') ||
+          s.startsWith('@')
+        ) {
+          return JSON.stringify(s);
+        }
+        return s;
+      }
+
+      function toYaml(val, indent = 0) {
+        const pad = ' '.repeat(indent);
+        if (Array.isArray(val)) {
+          if (!val.length) return `${pad}[]`;
+          return val.map(item => {
+            if (item !== null && typeof item === 'object') {
+              const entries = Object.entries(item).filter(([, v]) => v !== undefined);
+              if (!entries.length) return `${pad}- {}`;
+              return entries.map(([k, v], idx) => {
+                const prefix = idx === 0 ? `${pad}- ` : `${pad}  `;
+                if (v !== null && typeof v === 'object') {
+                  if (Array.isArray(v) && !v.length) return `${prefix}${k}: []`;
+                  if (!Array.isArray(v) && !Object.keys(v).length) return `${prefix}${k}: {}`;
+                  return `${prefix}${k}:\n${toYaml(v, indent + 4)}`;
+                }
+                return `${prefix}${k}: ${yamlScalar(v)}`;
+              }).join('\n');
+            }
+            return `${pad}- ${yamlScalar(item)}`;
+          }).join('\n');
+        }
+        if (val !== null && typeof val === 'object') {
+          const entries = Object.entries(val).filter(([, v]) => v !== undefined);
+          if (!entries.length) return `${pad}{}`;
+          return entries.map(([k, v]) => {
+            if (v !== null && typeof v === 'object') {
+              if (Array.isArray(v) && !v.length) return `${pad}${k}: []`;
+              if (!Array.isArray(v) && !Object.keys(v).length) return `${pad}${k}: {}`;
+              return `${pad}${k}:\n${toYaml(v, indent + 2)}`;
+            }
+            return `${pad}${k}: ${yamlScalar(v)}`;
+          }).join('\n');
+        }
+        return `${pad}${yamlScalar(val)}`;
+      }
 
       function safeDecode(str) {
         if (!str) return '';
@@ -572,9 +668,9 @@
           server,
           port,
           uuid: safeDecode(u.username).trim(),
-          udp: true,
-          tls: hasTls
+          udp: true
         };
+        if (hasTls) p.tls = true;
 
         const enc = q.get('encryption');
         if (enc && enc !== 'none') p.encryption = enc;
@@ -608,11 +704,9 @@
         return p;
       }
 
-      // 全面兼容 v2rayN Base64 JSON / VMessAEAD URI / Shadowrocket 格式
       function parseVmess(line) {
         const body = line.slice(8).trim();
 
-        // 格式 1：VMessAEAD URI
         if (body.includes('@') && !body.startsWith('{')) {
           const u = new URL(line), q = u.searchParams;
           const server = stripBrackets(u.hostname);
@@ -643,9 +737,9 @@
             uuid,
             alterId: aid,
             cipher,
-            udp: true,
-            tls: hasTls
+            udp: true
           };
+          if (hasTls) p.tls = true;
 
           applyUriTransport(p, q.get('type') || q.get('net') || 'tcp', q, server, false, true);
 
@@ -661,7 +755,6 @@
           return p;
         }
 
-        // 先剥离末尾可能附带的 #备注 或 ?参数，防止 b64DecodeUtf8 报错
         const hashIdx = body.indexOf('#');
         const urlRemark = hashIdx !== -1 ? safeDecode(body.slice(hashIdx + 1)) : '';
         const noHash = hashIdx !== -1 ? body.slice(0, hashIdx) : body;
@@ -670,7 +763,6 @@
         const qStr = qIdx !== -1 ? noHash.slice(qIdx + 1) : '';
         const decoded = b64DecodeUtf8(mainPart).trim();
 
-        // 格式 2：Shadowrocket URI
         if (!decoded.startsWith('{') && decoded.includes('@')) {
           const atIdx = decoded.lastIndexOf('@');
           const userInfo = decoded.slice(0, atIdx);
@@ -693,9 +785,9 @@
             uuid,
             alterId: parseInt(q.get('alterId') || 0, 10) || 0,
             cipher,
-            udp: true,
-            tls: hasTls
+            udp: true
           };
+          if (hasTls) p.tls = true;
 
           const hostParam = normalizeWsHost(q.get('obfsParam') || q.get('host'));
           if (net === 'ws') {
@@ -722,7 +814,6 @@
           return p;
         }
 
-        // 格式 3：标准 v2rayN Base64 JSON
         const d = JSON.parse(decoded);
         const server = stripBrackets(d.add);
         const port = parsePort(d.port, 443);
@@ -743,9 +834,9 @@
           uuid: String(d.id || '').trim(),
           alterId: parseInt(d.aid || 0, 10) || 0,
           cipher: String(d.scy || d.security || 'auto').trim() || 'auto',
-          udp: true,
-          tls: hasTls
+          udp: true
         };
+        if (hasTls) p.tls = true;
 
         const rawHost = String(d.host || '').trim();
         const rawSni = String(d.sni || '').trim();
@@ -762,7 +853,6 @@
         } else if (net === 'ws' || net === 'httpupgrade') {
           p.network = 'ws';
           const wsOpts = { path: normalizeWsPath(d.path) };
-          // 仅当订阅里真实填写了 Host 或 SNI 时才写入 headers.Host，避免非 80/443 端口缺少 :port 导致握手失败
           const wsHost = normalizeWsHost(rawHost || rawSni);
           if (wsHost) wsOpts.headers = { Host: wsHost };
           if (net === 'httpupgrade') wsOpts['v2ray-http-upgrade'] = true;
@@ -800,13 +890,8 @@
       }
 
       function parseLine(line) {
-        if (line.startsWith('vless://')) {
-          return parseVless(line);
-        }
-
-        if (line.startsWith('vmess://')) {
-          return parseVmess(line);
-        }
+        if (line.startsWith('vless://')) return parseVless(line);
+        if (line.startsWith('vmess://')) return parseVmess(line);
 
         if (line.startsWith('trojan://')) {
           const u = new URL(line), q = u.searchParams;
@@ -1340,7 +1425,7 @@
             }
           ];
 
-          // 核心修复：增加 proxy-server-nameserver 与 direct-nameserver，移除会被国内墙阻断导致域名节点测速全红的海外 fallback
+          // 彻底修复 FlClash 安卓端测速失败：移除 system 与 direct-nameserver，采用纯正稳定 DNS
           const cfg = {
             'mixed-port': 7890,
             'allow-lan': false,
@@ -1380,17 +1465,24 @@
                 'detectportal.firefox.com'
               ],
               'default-nameserver': ['223.5.5.5', '119.29.29.29'],
-              'proxy-server-nameserver': ['223.5.5.5', '119.29.29.29', 'system'],
-              'direct-nameserver': ['223.5.5.5', '119.29.29.29', 'system'],
-              nameserver: ['223.5.5.5', '119.29.29.29', 'https://doh.pub/dns-query', 'https://dns.alidns.com/dns-query']
+              'proxy-server-nameserver': [
+                '223.5.5.5',
+                '119.29.29.29',
+                'https://dns.alidns.com/dns-query',
+                'https://doh.pub/dns-query'
+              ],
+              nameserver: [
+                '223.5.5.5',
+                '119.29.29.29',
+                'https://dns.alidns.com/dns-query',
+                'https://doh.pub/dns-query'
+              ]
             },
             proxies,
             'proxy-groups': proxyGroups,
             rules: [
-              // 局域网与直连
               'GEOIP,LAN,🎯 全球直连,no-resolve',
 
-              // ChatGPT 专属分流（含语音与 Sora）
               'DOMAIN-SUFFIX,openai.com,🤖 ChatGPT',
               'DOMAIN-SUFFIX,chatgpt.com,🤖 ChatGPT',
               'DOMAIN-SUFFIX,oaistatic.com,🤖 ChatGPT',
@@ -1400,7 +1492,6 @@
               'DOMAIN-SUFFIX,livekit.cloud,🤖 ChatGPT',
               'DOMAIN-KEYWORD,openai,🤖 ChatGPT',
 
-              // Gemini / Google AI 专属分流（前置在通用 googleapis.com 之前防止分流分裂）
               'DOMAIN-SUFFIX,gemini.google.com,✨ Gemini',
               'DOMAIN-SUFFIX,bard.google.com,✨ Gemini',
               'DOMAIN-SUFFIX,aistudio.google.com,✨ Gemini',
@@ -1417,7 +1508,6 @@
               'DOMAIN-SUFFIX,deepmind.google,✨ Gemini',
               'DOMAIN-KEYWORD,generativelanguage,✨ Gemini',
 
-              // 其他海外 AI 服务
               'DOMAIN-SUFFIX,anthropic.com,🤖 AI服务',
               'DOMAIN-SUFFIX,claude.ai,🤖 AI服务',
               'DOMAIN-SUFFIX,claude.com,🤖 AI服务',
@@ -1433,14 +1523,12 @@
               'DOMAIN-SUFFIX,cursor.sh,🤖 AI服务',
               'DOMAIN-SUFFIX,cursorapi.com,🤖 AI服务',
 
-              // GitHub
               'DOMAIN-SUFFIX,github.com,🚀 GitHub',
               'DOMAIN-SUFFIX,githubusercontent.com,🚀 GitHub',
               'DOMAIN-SUFFIX,githubassets.com,🚀 GitHub',
               'DOMAIN-SUFFIX,github.io,🚀 GitHub',
               'DOMAIN-KEYWORD,github,🚀 GitHub',
 
-              // 即时通讯
               'DOMAIN-SUFFIX,t.me,💬 即时通讯',
               'DOMAIN-SUFFIX,tdesktop.com,💬 即时通讯',
               'DOMAIN-SUFFIX,telegra.ph,💬 即时通讯',
@@ -1459,7 +1547,6 @@
               'IP-CIDR,91.108.56.0/22,💬 即时通讯,no-resolve',
               'IP-CIDR,149.154.160.0/20,💬 即时通讯,no-resolve',
 
-              // 社交媒体
               'DOMAIN-SUFFIX,x.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,twitter.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,twimg.com,🌐 社交媒体',
@@ -1470,7 +1557,6 @@
               'DOMAIN-SUFFIX,reddit.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,redd.it,🌐 社交媒体',
 
-              // TikTok
               'DOMAIN-SUFFIX,tiktok.com,🎵 TikTok',
               'DOMAIN-SUFFIX,tiktokv.com,🎵 TikTok',
               'DOMAIN-SUFFIX,tiktokcdn.com,🎵 TikTok',
@@ -1479,7 +1565,6 @@
               'DOMAIN-SUFFIX,muscdn.com,🎵 TikTok',
               'DOMAIN-KEYWORD,tiktok,🎵 TikTok',
 
-              // YouTube
               'DOMAIN-SUFFIX,youtube.com,📹 YouTube',
               'DOMAIN-SUFFIX,youtu.be,📹 YouTube',
               'DOMAIN-SUFFIX,ytimg.com,📹 YouTube',
@@ -1487,7 +1572,6 @@
               'DOMAIN-SUFFIX,yt3.ggpht.com,📹 YouTube',
               'DOMAIN-KEYWORD,youtube,📹 YouTube',
 
-              // Netflix
               'DOMAIN-SUFFIX,netflix.com,🎥 Netflix',
               'DOMAIN-SUFFIX,netflix.net,🎥 Netflix',
               'DOMAIN-SUFFIX,nflxext.com,🎥 Netflix',
@@ -1497,7 +1581,6 @@
               'DOMAIN-SUFFIX,nflxvideo.net,🎥 Netflix',
               'DOMAIN-KEYWORD,netflix,🎥 Netflix',
 
-              // 其他国际流媒体
               'DOMAIN-SUFFIX,hbo.com,📺 流媒体',
               'DOMAIN-SUFFIX,hbomax.com,📺 流媒体',
               'DOMAIN-SUFFIX,max.com,📺 流媒体',
@@ -1507,18 +1590,18 @@
               'DOMAIN-SUFFIX,scdn.co,📺 流媒体',
               'DOMAIN-SUFFIX,twitch.tv,📺 流媒体',
 
-              // Google 常规服务
               'DOMAIN-SUFFIX,google.com,🚀 手动选择',
               'DOMAIN-SUFFIX,googleapis.com,🚀 手动选择',
               'DOMAIN-SUFFIX,gstatic.com,🚀 手动选择',
               'DOMAIN-SUFFIX,gmail.com,🚀 手动选择',
 
-              // 国内直连与兜底
               'DOMAIN-SUFFIX,cn,🎯 全球直连',
               'GEOIP,CN,🎯 全球直连',
               'MATCH,🐟 漏网之鱼'
             ]
           };
+
+          const yamlContent = toYaml(cfg);
 
           setStatus('正在更新私密 Gist...');
           const res = await fetchWithTimeout(
@@ -1531,7 +1614,7 @@
               },
               body: JSON.stringify({
                 files: {
-                  'clash.yaml': { content: JSON.stringify(cfg, null, 2) }
+                  'clash.yaml': { content: yamlContent }
                 }
               })
             },
@@ -1540,9 +1623,11 @@
 
           if (res.ok) {
             const data = await res.json();
-            currentRawUrl = toLatestGistRawUrl(data.files['clash.yaml'].raw_url);
+            currentInstantUrl = data.files['clash.yaml'].raw_url;
+            currentRawUrl = toLatestGistRawUrl(currentInstantUrl);
             localStorage.setItem(KEY_GIST, gistId);
             localStorage.setItem(KEY_RAW_URL, currentRawUrl);
+            localStorage.setItem(KEY_INSTANT_URL, currentInstantUrl);
 
             const protoDetail = Object.entries(protoStats).map(([k, v]) => `${k} ${v}`).join(' / ');
             const extraNote = [
@@ -1560,10 +1645,12 @@
               ? `✨ Gemini 组：已收录 ${geminiSupported.length} 个支持节点${geminiRejected.length ? `（已排除 ${geminiRejected.length} 个：${geminiRejected.join('、')}）` : ''}`
               : `✨ Gemini 组：无支持节点（已设为 REJECT，原 ${geminiRejected.length} 个不支持节点均未收录）`;
             const geoNote = geoCheckedCount ? `\n🌐 其中 ${geoCheckedCount} 个无地区名称节点已通过服务器 IP 归属地自动判定。` : '';
-            aiSummaryEl.textContent = `${gptText}\n${geminiText}${geoNote}`;
+            aiSummaryEl.textContent = `${gptText}\n${geminiText}${geoNote}\n💡 若刚更新完立刻在 FlClash 测试，请点右侧「复制即时链接（0秒生效）」导入，避免命中 GitHub 5 分钟缓存。`;
 
-            urlEl.textContent = currentRawUrl;
-            copyBtn.style.display = 'block';
+            urlEl.textContent = `永久订阅：${currentRawUrl}`;
+            copyBtnRow.style.display = 'flex';
+            yamlPreview.textContent = yamlContent;
+            yamlDetails.style.display = 'block';
           } else {
             const err = await res.json().catch(() => ({}));
             if (res.status === 401) {
