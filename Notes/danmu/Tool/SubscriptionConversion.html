@@ -171,7 +171,7 @@
 
     <div class="opt-row">
       <input type="checkbox" id="skipCert" />
-      <label for="skipCert">强制跳过 TLS 证书验证（skip-cert-verify，中转/自签节点若超时可勾选）</label>
+      <label for="skipCert">强制跳过 TLS 证书验证（skip-cert-verify，中转/优选IP节点若报失败或超时可勾选）</label>
     </div>
 
     <div class="row">
@@ -436,6 +436,10 @@
         }
       }
 
+      function cleanInvisible(str) {
+        return String(str || '').replace(/[\u200b-\u200f\u202a-\u202e\ufeff\x00-\x1f\x7f]/g, '').trim();
+      }
+
       function b64DecodeUtf8(str) {
         let s = String(str || '').replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
         while (s.length % 4) s += '=';
@@ -446,7 +450,7 @@
       }
 
       function stripBrackets(host) {
-        return String(host || '').replace(/^\[|\]$/g, '').trim();
+        return cleanInvisible(host).replace(/^\[|\]$/g, '').trim();
       }
 
       function isIpAddress(host) {
@@ -464,6 +468,44 @@
         return s === '1' || s === 'true' || val === true || val === 1;
       }
 
+      function hasSkipCertParam(q) {
+        return (
+          isTruthyParam(q.get('allowInsecure')) ||
+          isTruthyParam(q.get('allow_insecure')) ||
+          isTruthyParam(q.get('insecure')) ||
+          isTruthyParam(q.get('skip-cert-verify')) ||
+          isTruthyParam(q.get('skip_cert_verify'))
+        );
+      }
+
+      function normalizeUuid(rawUuid) {
+        const s = cleanInvisible(rawUuid).replace(/^\{|\}$/g, '');
+        if (/^[0-9a-fA-F]{32}$/.test(s)) {
+          return `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
+        }
+        return s;
+      }
+
+      function normalizeClientFingerprint(rawFp, isReality = false) {
+        const fp = cleanInvisible(rawFp).toLowerCase();
+        if (!fp) return 'chrome';
+        const allowed = new Set(['chrome', 'firefox', 'safari', 'ios', 'android', 'edge', '360', 'qq', 'random']);
+        if (allowed.has(fp)) return fp;
+        if (fp === 'none' || fp === 'hellogolang' || fp === 'unsafe') {
+          return isReality ? 'chrome' : '';
+        }
+        if (fp.includes('chrome')) return 'chrome';
+        if (fp.includes('firefox')) return 'firefox';
+        if (fp.includes('safari')) return 'safari';
+        if (fp.includes('ios')) return 'ios';
+        if (fp.includes('android')) return 'android';
+        if (fp.includes('edge')) return 'edge';
+        if (fp.includes('360')) return '360';
+        if (fp.includes('qq')) return 'qq';
+        if (fp.includes('random')) return 'random';
+        return 'chrome';
+      }
+
       function normalizeWsPath(rawPath) {
         const s = String(rawPath || '').trim();
         if (!s) return '/';
@@ -471,41 +513,54 @@
       }
 
       function normalizeWsHost(rawHost) {
-        const s = String(rawHost || '').trim();
+        const s = cleanInvisible(rawHost);
         if (!s) return '';
         return s.split(',')[0].trim();
       }
 
-      function buildWsOpts(rawPath, rawHost, tlsSniFallback = '', isHttpUpgrade = false) {
+      function buildWsOpts(rawPath, rawHost, tlsSniFallback = '', isHttpUpgrade = false, q = null) {
         let pathStr = normalizeWsPath(rawPath);
         let maxEarlyData = 0;
+        let earlyDataHeader = '';
 
         const qIdx = pathStr.indexOf('?');
         if (qIdx !== -1) {
           const basePath = pathStr.slice(0, qIdx) || '/';
           const queryPart = pathStr.slice(qIdx + 1);
-          const params = new URLSearchParams(queryPart);
-          const edRaw = params.get('ed');
-          if (edRaw !== null) {
-            const edNum = parseInt(edRaw, 10);
-            if (Number.isFinite(edNum) && edNum > 0) {
-              maxEarlyData = edNum;
+          const kept = [];
+          for (const seg of queryPart.split('&')) {
+            if (!seg) continue;
+            const eqIdx = seg.indexOf('=');
+            const k = (eqIdx !== -1 ? seg.slice(0, eqIdx) : seg).trim().toLowerCase();
+            const v = eqIdx !== -1 ? seg.slice(eqIdx + 1).trim() : '';
+            if (k === 'ed') {
+              const edNum = parseInt(v, 10);
+              if (Number.isFinite(edNum) && edNum > 0) maxEarlyData = edNum;
+            } else {
+              kept.push(seg);
             }
-            params.delete('ed');
-            const rest = params.toString();
-            pathStr = rest ? `${basePath}?${rest}` : basePath;
           }
+          pathStr = kept.length ? `${basePath}?${kept.join('&')}` : basePath;
+        }
+
+        if (q) {
+          const qEd = parseInt(q.get('ed') || '0', 10);
+          if (!maxEarlyData && Number.isFinite(qEd) && qEd > 0) {
+            maxEarlyData = qEd;
+          }
+          const qEh = cleanInvisible(q.get('eh') || '');
+          if (qEh) earlyDataHeader = qEh;
         }
 
         const wsOpts = { path: pathStr };
         const explicitHost = normalizeWsHost(rawHost);
-        const sniHost = !isIpAddress(tlsSniFallback) ? String(tlsSniFallback || '').trim() : '';
+        const sniHost = !isIpAddress(tlsSniFallback) ? cleanInvisible(tlsSniFallback) : '';
         const wsHost = explicitHost || sniHost;
         if (wsHost) wsOpts.headers = { Host: wsHost };
 
         if (maxEarlyData > 0) {
           wsOpts['max-early-data'] = maxEarlyData;
-          wsOpts['early-data-header-name'] = 'Sec-WebSocket-Protocol';
+          wsOpts['early-data-header-name'] = earlyDataHeader || 'Sec-WebSocket-Protocol';
         }
         if (isHttpUpgrade) wsOpts['v2ray-http-upgrade'] = true;
         return wsOpts;
@@ -513,12 +568,21 @@
 
       function parseListParam(val) {
         if (!val) return [];
-        if (Array.isArray(val)) return val.map(s => String(s).trim()).filter(Boolean);
-        return String(val).split(',').map(s => s.trim()).filter(Boolean);
+        if (Array.isArray(val)) return val.map(s => cleanInvisible(s)).filter(Boolean);
+        return String(val).split(',').map(s => cleanInvisible(s)).filter(Boolean);
+      }
+
+      function normalizeAlpnForTransport(alpnList, network) {
+        if (!alpnList || !alpnList.length) return [];
+        if (network === 'ws') {
+          const filtered = alpnList.filter(a => a.toLowerCase() !== 'h2' && a.toLowerCase() !== 'h3');
+          return filtered.length ? filtered : ['http/1.1'];
+        }
+        return alpnList;
       }
 
       function splitHostPort(hostPort) {
-        const s = String(hostPort || '').trim();
+        const s = cleanInvisible(hostPort);
         if (s.startsWith('[')) {
           const endIdx = s.indexOf(']');
           if (endIdx !== -1) {
@@ -565,14 +629,18 @@
         return null;
       }
 
-      function buildXhttpOpts(q) {
+      function buildXhttpOpts(q, tlsSniFallback = '') {
         const xhttpOpts = {
           path: normalizeWsPath(safeDecode(q.get('path') || ''))
         };
-        const qHost = String(q.get('host') || '').trim();
+        const qHost = cleanInvisible(q.get('host') || '');
+        const sniHost = !isIpAddress(tlsSniFallback) ? cleanInvisible(tlsSniFallback) : '';
         if (qHost) xhttpOpts.host = qHost;
-        const qMode = String(q.get('mode') || '').trim();
-        xhttpOpts.mode = qMode === 'packet' ? 'packet-up' : (qMode || 'auto');
+        else if (sniHost) xhttpOpts.host = sniHost;
+
+        const qMode = cleanInvisible(q.get('mode') || '').toLowerCase();
+        const modeMap = { packet: 'packet-up', 'packet-up': 'packet-up', 'stream-up': 'stream-up', 'stream-one': 'stream-one', auto: 'auto' };
+        xhttpOpts.mode = modeMap[qMode] || 'auto';
 
         const flatPadding = q.get('x_padding_bytes') || q.get('xPaddingBytes');
         if (flatPadding && flatPadding !== '0-0' && flatPadding !== '0') {
@@ -584,9 +652,12 @@
           try {
             const ex = JSON.parse(extraRaw);
             if (ex && typeof ex === 'object') {
-              if (!qHost && ex.host) xhttpOpts.host = ex.host;
+              if (!qHost && ex.host) xhttpOpts.host = cleanInvisible(ex.host);
               if (!q.get('path') && ex.path) xhttpOpts.path = normalizeWsPath(ex.path);
-              if (!qMode && ex.mode) xhttpOpts.mode = ex.mode === 'packet' ? 'packet-up' : ex.mode;
+              if (!qMode && ex.mode) {
+                const exMode = String(ex.mode).trim().toLowerCase();
+                xhttpOpts.mode = modeMap[exMode] || 'auto';
+              }
               if (ex.headers && typeof ex.headers === 'object' && Object.keys(ex.headers).length) {
                 xhttpOpts.headers = ex.headers;
               }
@@ -604,16 +675,16 @@
       }
 
       function applyUriTransport(p, netRaw, q, server, allowXhttp = false, allowMkcp = false) {
-        let net = String(netRaw || 'tcp').trim().toLowerCase();
+        let net = cleanInvisible(netRaw || 'tcp').toLowerCase();
         if (net === 'raw') net = 'tcp';
         if (net === 'websocket') net = 'ws';
         if (net === 'splithttp') net = 'xhttp';
         if (net === 'kcp') net = 'mkcp';
 
-        const headerType = String(q.get('headerType') || '').trim().toLowerCase();
+        const headerType = cleanInvisible(q.get('headerType') || '').toLowerCase();
         const pathRaw = safeDecode(q.get('path') || '');
-        const hostRaw = String(q.get('host') || '').trim();
-        const sniRaw = String(q.get('sni') || '').trim();
+        const hostRaw = cleanInvisible(q.get('host') || '');
+        const sniRaw = cleanInvisible(q.get('sni') || '');
 
         if (net === 'tcp' && headerType === 'http') {
           p.network = 'http';
@@ -633,7 +704,8 @@
             pathRaw,
             hostRaw,
             p.tls ? sniRaw : '',
-            net === 'httpupgrade'
+            net === 'httpupgrade',
+            q
           );
           return;
         }
@@ -657,7 +729,7 @@
 
         if (net === 'xhttp' && allowXhttp) {
           p.network = 'xhttp';
-          p['xhttp-opts'] = buildXhttpOpts(q);
+          p['xhttp-opts'] = buildXhttpOpts(q, p.tls ? sniRaw : '');
           return;
         }
 
@@ -674,7 +746,7 @@
       }
 
       function normalizeVmessCipher(rawCipher) {
-        const c = String(rawCipher || 'auto').trim().toLowerCase();
+        const c = cleanInvisible(rawCipher || 'auto').toLowerCase();
         const allowed = new Set(['auto', 'aes-128-gcm', 'chacha20-poly1305', 'none', 'zero']);
         if (!c || c === 'default') return 'auto';
         return allowed.has(c) ? c : 'auto';
@@ -684,45 +756,55 @@
         const u = new URL(line), q = u.searchParams;
         const server = stripBrackets(u.hostname);
         const port = parsePort(u.port, 443);
-        const sec = (q.get('security') || '').trim().toLowerCase();
+        const sec = cleanInvisible(q.get('security') || '').toLowerCase();
         const hasTls = sec === 'tls' || sec === 'reality' || sec === 'xtls';
 
         const p = {
-          name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+          name: cleanInvisible(safeDecode(u.hash.slice(1))) || `${server}:${port}`,
           type: 'vless',
           server,
           port,
-          uuid: safeDecode(u.username).trim(),
+          uuid: normalizeUuid(safeDecode(u.username)),
           udp: true
         };
         if (hasTls) p.tls = true;
 
-        const enc = q.get('encryption');
-        if (enc && enc !== 'none') p.encryption = enc;
+        const enc = cleanInvisible(q.get('encryption') || '');
+        if (enc && enc.toLowerCase() !== 'none' && enc.toLowerCase() !== 'auto') {
+          p.encryption = enc;
+        }
 
-        const pe = q.get('packetEncoding') || q.get('pe');
-        if (pe) p['packet-encoding'] = pe;
+        const pe = cleanInvisible(q.get('packetEncoding') || q.get('pe') || '').toLowerCase();
+        if (pe === 'xudp' || pe === 'packetaddr') {
+          p['packet-encoding'] = pe;
+        } else if (pe === 'packet') {
+          p['packet-encoding'] = 'packetaddr';
+        }
 
         applyUriTransport(p, q.get('type') || 'tcp', q, server, true, false);
 
-        const flow = q.get('flow');
-        if (flow && flow !== 'none' && p.network === 'tcp') {
+        const flow = cleanInvisible(q.get('flow') || '');
+        if (flow && flow.toLowerCase() !== 'none' && p.network === 'tcp') {
           p.flow = flow;
         }
 
         if (hasTls) {
-          const sniVal = (q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : '')).trim();
+          const sniVal = cleanInvisible(q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : ''));
           if (sniVal) p.servername = sniVal;
-          p['client-fingerprint'] = q.get('fp') || 'chrome';
-          const alpn = parseListParam(q.get('alpn'));
+
+          const normFp = normalizeClientFingerprint(q.get('fp'), sec === 'reality');
+          if (normFp) p['client-fingerprint'] = normFp;
+
+          const alpn = normalizeAlpnForTransport(parseListParam(q.get('alpn')), p.network);
           if (alpn.length) p.alpn = alpn;
-          if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+
+          if (hasSkipCertParam(q)) {
             p['skip-cert-verify'] = true;
           }
           if (sec === 'reality') {
             p['reality-opts'] = {
-              'public-key': q.get('pbk') || '',
-              'short-id': q.get('sid') || ''
+              'public-key': cleanInvisible(q.get('pbk') || ''),
+              'short-id': cleanInvisible(q.get('sid') || '')
             };
           }
         }
@@ -737,7 +819,7 @@
           const u = new URL(line), q = u.searchParams;
           const server = stripBrackets(u.hostname);
           const port = parsePort(u.port, 443);
-          let uuid = safeDecode(u.username).trim();
+          let uuid = normalizeUuid(safeDecode(u.username));
           let aid = parseInt(q.get('alterId') || q.get('aid') || 0, 10) || 0;
 
           if (!uuid.includes('-') && uuid.length > 16) {
@@ -745,18 +827,18 @@
               const decodedUser = b64DecodeUtf8(uuid);
               const idx = decodedUser.indexOf(':');
               if (idx !== -1) {
-                uuid = decodedUser.slice(0, idx).trim();
+                uuid = normalizeUuid(decodedUser.slice(0, idx));
                 aid = parseInt(decodedUser.slice(idx + 1) || 0, 10) || 0;
               }
             } catch (_) {}
           }
 
-          const sec = (q.get('security') || '').trim().toLowerCase();
+          const sec = cleanInvisible(q.get('security') || '').toLowerCase();
           const hasTls = sec === 'tls' || isTruthyParam(q.get('tls'));
           const cipher = normalizeVmessCipher(q.get('encryption') || q.get('scy') || 'auto');
 
           const p = {
-            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            name: cleanInvisible(safeDecode(u.hash.slice(1))) || `${server}:${port}`,
             type: 'vmess',
             server,
             port,
@@ -770,12 +852,15 @@
           applyUriTransport(p, q.get('type') || q.get('net') || 'tcp', q, server, false, true);
 
           if (hasTls) {
-            const sniVal = (q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : '')).trim();
+            const sniVal = cleanInvisible(q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : ''));
             if (sniVal) p.servername = sniVal;
-            if (q.get('fp')) p['client-fingerprint'] = q.get('fp');
-            const alpn = parseListParam(q.get('alpn'));
+            if (q.get('fp')) {
+              const normFp = normalizeClientFingerprint(q.get('fp'), false);
+              if (normFp) p['client-fingerprint'] = normFp;
+            }
+            const alpn = normalizeAlpnForTransport(parseListParam(q.get('alpn')), p.network);
             if (alpn.length) p.alpn = alpn;
-            if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+            if (hasSkipCertParam(q)) {
               p['skip-cert-verify'] = true;
             }
           }
@@ -797,15 +882,15 @@
           const cIdx = userInfo.indexOf(':');
           if (cIdx === -1) return null;
           const cipher = normalizeVmessCipher(userInfo.slice(0, cIdx));
-          const uuid = userInfo.slice(cIdx + 1).trim();
+          const uuid = normalizeUuid(userInfo.slice(cIdx + 1));
           const { server, port } = splitHostPort(hostPort);
           const q = new URLSearchParams(qStr);
           const hasTls = isTruthyParam(q.get('tls'));
-          const obfs = (q.get('obfs') || 'none').trim().toLowerCase();
+          const obfs = cleanInvisible(q.get('obfs') || 'none').toLowerCase();
           const net = (obfs === 'websocket' || obfs === 'ws') ? 'ws' : (obfs === 'http' ? 'http' : obfs);
 
           const p = {
-            name: safeDecode(q.get('remarks') || '') || urlRemark || `${server}:${port}`,
+            name: cleanInvisible(safeDecode(q.get('remarks') || '') || urlRemark) || `${server}:${port}`,
             type: 'vmess',
             server,
             port,
@@ -817,10 +902,10 @@
           if (hasTls) p.tls = true;
 
           const hostParam = normalizeWsHost(q.get('obfsParam') || q.get('host'));
-          const peerParam = String(q.get('peer') || q.get('sni') || '').trim();
+          const peerParam = cleanInvisible(q.get('peer') || q.get('sni') || '');
           if (net === 'ws') {
             p.network = 'ws';
-            p['ws-opts'] = buildWsOpts(safeDecode(q.get('path') || ''), hostParam, hasTls ? peerParam : '', false);
+            p['ws-opts'] = buildWsOpts(safeDecode(q.get('path') || ''), hostParam, hasTls ? peerParam : '', false, q);
           } else if (net === 'http') {
             p.network = 'http';
             const httpOpts = {
@@ -834,9 +919,9 @@
           }
 
           if (hasTls) {
-            const sniVal = (peerParam || hostParam || (!isIpAddress(server) ? server : '')).trim();
+            const sniVal = cleanInvisible(peerParam || hostParam || (!isIpAddress(server) ? server : ''));
             if (sniVal) p.servername = sniVal;
-            if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+            if (hasSkipCertParam(q)) {
               p['skip-cert-verify'] = true;
             }
           }
@@ -846,29 +931,29 @@
         const d = JSON.parse(decoded);
         const server = stripBrackets(d.add);
         const port = parsePort(d.port, 443);
-        let net = String(d.net || 'tcp').trim().toLowerCase();
+        let net = cleanInvisible(d.net || 'tcp').toLowerCase();
         if (net === 'raw') net = 'tcp';
         if (net === 'websocket') net = 'ws';
         if (net === 'kcp') net = 'mkcp';
 
-        const headerType = String(d.type || '').trim().toLowerCase();
-        const tlsStr = String(d.tls || '').trim().toLowerCase();
+        const headerType = cleanInvisible(d.type || '').toLowerCase();
+        const tlsStr = cleanInvisible(d.tls || '').toLowerCase();
         const hasTls = tlsStr === 'tls' || d.tls === true || d.tls === 1 || tlsStr === '1' || tlsStr === 'true';
 
         const p = {
-          name: String(d.ps || urlRemark || '').trim() || `${server}:${port}`,
+          name: cleanInvisible(d.ps || urlRemark || '') || `${server}:${port}`,
           type: 'vmess',
           server,
           port,
-          uuid: String(d.id || '').trim(),
+          uuid: normalizeUuid(d.id || ''),
           alterId: parseInt(d.aid || 0, 10) || 0,
           cipher: normalizeVmessCipher(d.scy || d.security || 'auto'),
           udp: true
         };
         if (hasTls) p.tls = true;
 
-        const rawHost = String(d.host || '').trim();
-        const rawSni = String(d.sni || '').trim();
+        const rawHost = cleanInvisible(d.host || '');
+        const rawSni = cleanInvisible(d.sni || '');
 
         if (net === 'tcp' && headerType === 'http') {
           p.network = 'http';
@@ -895,7 +980,7 @@
           };
         } else if (net === 'grpc') {
           p.network = 'grpc';
-          p['grpc-opts'] = { 'grpc-service-name': String(d.path || d.serviceName || '').trim() };
+          p['grpc-opts'] = { 'grpc-service-name': cleanInvisible(d.path || d.serviceName || '') };
         } else if (net === 'mkcp') {
           p.network = 'mkcp';
           const mkcpOpts = {};
@@ -909,10 +994,13 @@
         if (hasTls) {
           const sniVal = rawSni || normalizeWsHost(rawHost) || (!isIpAddress(server) ? server : '');
           if (sniVal) p.servername = sniVal;
-          if (d.fp) p['client-fingerprint'] = String(d.fp).trim();
-          const alpn = parseListParam(d.alpn);
+          if (d.fp) {
+            const normFp = normalizeClientFingerprint(d.fp, false);
+            if (normFp) p['client-fingerprint'] = normFp;
+          }
+          const alpn = normalizeAlpnForTransport(parseListParam(d.alpn), p.network);
           if (alpn.length) p.alpn = alpn;
-          if (isTruthyParam(d.allowInsecure) || isTruthyParam(d.insecure) || d.verify_cert === false) {
+          if (isTruthyParam(d.allowInsecure) || isTruthyParam(d.insecure) || isTruthyParam(d['skip-cert-verify']) || d.verify_cert === false) {
             p['skip-cert-verify'] = true;
           }
         }
@@ -932,28 +1020,32 @@
             ? `${safeDecode(u.username)}:${safeDecode(u.password)}`
             : safeDecode(u.username);
           const p = {
-            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            name: cleanInvisible(safeDecode(u.hash.slice(1))) || `${server}:${port}`,
             type: 'trojan',
             server,
             port,
             password,
             udp: true,
-            sni: (q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : '')).trim()
+            sni: cleanInvisible(q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : ''))
           };
           if (!p.sni) delete p.sni;
-          if (q.get('fp')) p['client-fingerprint'] = q.get('fp');
-          if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+          if (q.get('fp')) {
+            const normFp = normalizeClientFingerprint(q.get('fp'), false);
+            if (normFp) p['client-fingerprint'] = normFp;
+          }
+          if (hasSkipCertParam(q)) {
             p['skip-cert-verify'] = true;
           }
-          const alpn = parseListParam(q.get('alpn'));
-          if (alpn.length) p.alpn = alpn;
 
-          const net = (q.get('type') || 'tcp').trim().toLowerCase();
+          const net = cleanInvisible(q.get('type') || 'tcp').toLowerCase();
           if (net !== 'tcp' && net !== 'raw') {
             p.tls = true;
             applyUriTransport(p, net, q, server, false, false);
             delete p.tls;
           }
+
+          const alpn = normalizeAlpnForTransport(parseListParam(q.get('alpn')), p.network || 'tcp');
+          if (alpn.length) p.alpn = alpn;
           return p;
         }
 
@@ -965,19 +1057,22 @@
             ? `${safeDecode(u.username)}:${safeDecode(u.password)}`
             : safeDecode(u.username);
           const p = {
-            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            name: cleanInvisible(safeDecode(u.hash.slice(1))) || `${server}:${port}`,
             type: 'anytls',
             server,
             port,
             password,
             udp: true
           };
-          const sniVal = (q.get('sni') || q.get('peer') || '').trim();
+          const sniVal = cleanInvisible(q.get('sni') || q.get('peer') || '');
           if (sniVal) p.sni = sniVal;
-          if (q.get('fp')) p['client-fingerprint'] = q.get('fp');
+          if (q.get('fp')) {
+            const normFp = normalizeClientFingerprint(q.get('fp'), false);
+            if (normFp) p['client-fingerprint'] = normFp;
+          }
           const alpn = parseListParam(q.get('alpn'));
           if (alpn.length) p.alpn = alpn;
-          if (isTruthyParam(q.get('insecure')) || isTruthyParam(q.get('allowInsecure'))) {
+          if (hasSkipCertParam(q)) {
             p['skip-cert-verify'] = true;
           }
           return p;
@@ -991,23 +1086,23 @@
             ? `${safeDecode(u.username)}:${safeDecode(u.password)}`
             : safeDecode(u.username);
           const p = {
-            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            name: cleanInvisible(safeDecode(u.hash.slice(1))) || `${server}:${port}`,
             type: 'hysteria2',
             server,
             port,
             password
           };
-          if (q.get('sni')) p.sni = q.get('sni');
-          if (isTruthyParam(q.get('insecure')) || isTruthyParam(q.get('allowInsecure'))) {
+          if (q.get('sni')) p.sni = cleanInvisible(q.get('sni'));
+          if (hasSkipCertParam(q)) {
             p['skip-cert-verify'] = true;
           }
-          if (q.get('obfs')) p.obfs = q.get('obfs');
+          if (q.get('obfs')) p.obfs = cleanInvisible(q.get('obfs'));
           if (q.get('obfs-password')) p['obfs-password'] = q.get('obfs-password');
           const alpn = parseListParam(q.get('alpn'));
           if (alpn.length) p.alpn = alpn;
-          if (q.get('mport')) p.ports = q.get('mport');
-          if (q.get('upmbps')) p.up = q.get('upmbps');
-          if (q.get('downmbps')) p.down = q.get('downmbps');
+          if (q.get('mport')) p.ports = cleanInvisible(q.get('mport'));
+          if (q.get('upmbps')) p.up = cleanInvisible(q.get('upmbps'));
+          if (q.get('downmbps')) p.down = cleanInvisible(q.get('downmbps'));
           return p;
         }
 
@@ -1016,21 +1111,21 @@
           const server = stripBrackets(u.hostname);
           const port = parsePort(u.port, 443);
           const p = {
-            name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
+            name: cleanInvisible(safeDecode(u.hash.slice(1))) || `${server}:${port}`,
             type: 'tuic',
             server,
             port,
-            'congestion-controller': q.get('congestion_control') || 'bbr',
-            'udp-relay-mode': q.get('udp_relay_mode') || 'native'
+            'congestion-controller': cleanInvisible(q.get('congestion_control') || 'bbr'),
+            'udp-relay-mode': cleanInvisible(q.get('udp_relay_mode') || 'native')
           };
           if (u.password) {
-            p.uuid = safeDecode(u.username);
+            p.uuid = normalizeUuid(safeDecode(u.username));
             p.password = safeDecode(u.password);
           } else {
             p.token = safeDecode(u.username);
           }
-          if (q.get('sni')) p.sni = q.get('sni');
-          if (isTruthyParam(q.get('allow_insecure')) || isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+          if (q.get('sni')) p.sni = cleanInvisible(q.get('sni'));
+          if (hasSkipCertParam(q)) {
             p['skip-cert-verify'] = true;
           }
           if (isTruthyParam(q.get('disable_sni'))) p['disable-sni'] = true;
@@ -1042,7 +1137,7 @@
 
         if (line.startsWith('ss://')) {
           const hashIdx = line.indexOf('#');
-          const name = hashIdx !== -1 ? safeDecode(line.slice(hashIdx + 1)) : '';
+          const name = hashIdx !== -1 ? cleanInvisible(safeDecode(line.slice(hashIdx + 1))) : '';
           const beforeHash = hashIdx !== -1 ? line.slice(5, hashIdx) : line.slice(5);
           const qIdx = beforeHash.indexOf('?');
           const main = qIdx !== -1 ? beforeHash.slice(0, qIdx) : beforeHash;
@@ -1367,7 +1462,7 @@
               }
               seenFingerprints.add(fp);
 
-              const base = String(p.name || '').replace(/[\x00-\x1f\x7f"'\\]/g, '').trim() || 'Node';
+              const base = cleanInvisible(p.name).replace(/["'\\]/g, '').trim() || 'Node';
               let nm = base, i = 1;
               while (seenNames.has(nm)) nm = `${base}_${i++}`;
               seenNames.add(nm);
