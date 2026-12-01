@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="google" content="notranslate" />
-  <title>私密 Gist 订阅转换（标准 YAML + 全协议 + FlClash 修复版）</title>
+  <title>私密 Gist 订阅转换（FlClash）</title>
   <style>
     :root {
       --bg: #F5F0E1;
@@ -121,8 +120,8 @@
     }
   </style>
 </head>
-<body class="notranslate" translate="no" data-relingo-block="true">
-  <div id="app-root" class="notranslate" translate="no" data-relingo-block="true">
+<body>
+  <div id="app-root">
     <div class="row">
       <input
         id="gistId"
@@ -178,50 +177,7 @@
     (function () {
       'use strict';
 
-      // 隔离 relingo 等外部划词/翻译扩展的 DOM 注入与干扰
       const root = document.getElementById('app-root');
-
-      function isExtensionNode(node) {
-        if (!node || node.nodeType !== 1) return false;
-        if (node === root || root.contains(node)) return false;
-        const tag = (node.tagName || '').toLowerCase();
-        if (tag === 'script' || tag === 'style' || tag === 'link' || tag === 'meta') return false;
-        const cls = String(node.className || '').toLowerCase();
-        const id = String(node.id || '').toLowerCase();
-        if (
-          tag.includes('relingo') ||
-          cls.includes('relingo') ||
-          id.includes('relingo') ||
-          node.hasAttribute('data-relingo') ||
-          node.hasAttribute('data-relingo-block')
-        ) {
-          return true;
-        }
-        return true;
-      }
-
-      const observer = new MutationObserver((mutations) => {
-        for (const m of mutations) {
-          for (const node of m.addedNodes) {
-            if (isExtensionNode(node)) {
-              try { node.remove(); } catch (_) {}
-            }
-          }
-          if (m.type === 'attributes' && m.target && m.target !== document.documentElement) {
-            const t = m.target;
-            if (!root.contains(t) && t !== document.body && t.tagName && !['HTML', 'HEAD', 'BODY', 'STYLE', 'SCRIPT', 'LINK', 'META'].includes(t.tagName)) {
-              try { t.remove(); } catch (_) {}
-            }
-          }
-        }
-      });
-      observer.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['class', 'style', 'data-relingo']
-      });
-
       const gistEl = document.getElementById('gistId');
       const tokenEl = document.getElementById('token');
       const inputEl = document.getElementById('input');
@@ -360,7 +316,6 @@
         }
       };
 
-      // 标准 YAML 序列化器
       function yamlScalar(v) {
         if (v === null || v === undefined) return 'null';
         if (typeof v === 'boolean') return v ? 'true' : 'false';
@@ -1435,7 +1390,6 @@
             }
           ];
 
-          // 兼容 FlClash / Mihomo 的稳健 DNS 与规则配置（使用直连 IP / IP-DoH 避免域名引导卡死）
           const cfg = {
             'mixed-port': 7890,
             'allow-lan': false,
