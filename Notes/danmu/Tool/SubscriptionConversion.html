@@ -177,13 +177,24 @@
     (function () {
       'use strict';
 
-      // 隔离外部翻译/划词脚本对页面 DOM 的注入干扰
+      // 隔离外部翻译/划词脚本及 relingo 等扩展对页面 DOM 的注入干扰
       const root = document.getElementById('app-root');
       const observer = new MutationObserver((mutations) => {
         for (const m of mutations) {
           for (const node of m.addedNodes) {
             if (node.nodeType === 1 && !node.closest('#app-root')) {
-              node.remove();
+              const tag = (node.tagName || '').toLowerCase();
+              const cls = String(node.className || '');
+              const id = String(node.id || '');
+              if (
+                tag === 'relingo-host' ||
+                cls.includes('relingo') ||
+                id.includes('relingo') ||
+                node.hasAttribute('data-relingo') ||
+                !['script', 'style', 'link'].includes(tag)
+              ) {
+                node.remove();
+              }
             }
           }
         }
@@ -328,19 +339,23 @@
         }
       };
 
-      // 标准 YAML 序列化器（输出纯正 Clash/Mihomo YAML，避免 JSON 兼容问题）
+      // 标准 YAML 序列化器（纯 YAML 语法，确保 Mihomo / FlClash 严格解析通过）
       function yamlScalar(v) {
         if (v === null || v === undefined) return 'null';
-        if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+        if (typeof v === 'boolean') return v ? 'true' : 'false';
+        if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '0';
         const s = String(v);
         if (
           s === '' ||
           /^(true|false|yes|no|on|off|null|~)$/i.test(s) ||
-          /^-?\d+(\.\d+)?$/.test(s) ||
+          /^[+-]?\d+(\.\d+)?$/.test(s) ||
           !/^[a-zA-Z0-9._/:@-]+$/.test(s) ||
           s.includes(': ') ||
+          s.includes('#') ||
           s.startsWith('-') ||
-          s.startsWith('@')
+          s.startsWith('@') ||
+          s.startsWith('[') ||
+          s.startsWith('{')
         ) {
           return JSON.stringify(s);
         }
@@ -357,12 +372,13 @@
               if (!entries.length) return `${pad}- {}`;
               return entries.map(([k, v], idx) => {
                 const prefix = idx === 0 ? `${pad}- ` : `${pad}  `;
+                const keyStr = yamlScalar(k);
                 if (v !== null && typeof v === 'object') {
-                  if (Array.isArray(v) && !v.length) return `${prefix}${k}: []`;
-                  if (!Array.isArray(v) && !Object.keys(v).length) return `${prefix}${k}: {}`;
-                  return `${prefix}${k}:\n${toYaml(v, indent + 4)}`;
+                  if (Array.isArray(v) && !v.length) return `${prefix}${keyStr}: []`;
+                  if (!Array.isArray(v) && !Object.keys(v).length) return `${prefix}${keyStr}: {}`;
+                  return `${prefix}${keyStr}:\n${toYaml(v, indent + 4)}`;
                 }
-                return `${prefix}${k}: ${yamlScalar(v)}`;
+                return `${prefix}${keyStr}: ${yamlScalar(v)}`;
               }).join('\n');
             }
             return `${pad}- ${yamlScalar(item)}`;
@@ -372,12 +388,13 @@
           const entries = Object.entries(val).filter(([, v]) => v !== undefined);
           if (!entries.length) return `${pad}{}`;
           return entries.map(([k, v]) => {
+            const keyStr = yamlScalar(k);
             if (v !== null && typeof v === 'object') {
-              if (Array.isArray(v) && !v.length) return `${pad}${k}: []`;
-              if (!Array.isArray(v) && !Object.keys(v).length) return `${pad}${k}: {}`;
-              return `${pad}${k}:\n${toYaml(v, indent + 2)}`;
+              if (Array.isArray(v) && !v.length) return `${pad}${keyStr}: []`;
+              if (!Array.isArray(v) && !Object.keys(v).length) return `${pad}${keyStr}: {}`;
+              return `${pad}${keyStr}:\n${toYaml(v, indent + 2)}`;
             }
-            return `${pad}${k}: ${yamlScalar(v)}`;
+            return `${pad}${keyStr}: ${yamlScalar(v)}`;
           }).join('\n');
         }
         return `${pad}${yamlScalar(val)}`;
@@ -407,6 +424,11 @@
 
       function stripBrackets(host) {
         return String(host || '').replace(/^\[|\]$/g, '').trim();
+      }
+
+      function isIpAddress(host) {
+        const s = stripBrackets(host);
+        return /^(\d{1,3}\.){3}\d{1,3}$/.test(s) || s.includes(':');
       }
 
       function parsePort(portStr, fallback = 443) {
@@ -517,69 +539,6 @@
                   xhttpOpts['x-padding-bytes'] = padStr;
                 }
               }
-              if (typeof ex.xPaddingObfsMode === 'boolean') xhttpOpts['x-padding-obfs-mode'] = ex.xPaddingObfsMode;
-              if (ex.xPaddingKey) xhttpOpts['x-padding-key'] = String(ex.xPaddingKey);
-              if (ex.xPaddingHeader) xhttpOpts['x-padding-header'] = String(ex.xPaddingHeader);
-              if (ex.xPaddingPlacement) xhttpOpts['x-padding-placement'] = String(ex.xPaddingPlacement);
-              if (ex.xPaddingMethod) xhttpOpts['x-padding-method'] = String(ex.xPaddingMethod);
-              if (ex.uplinkHTTPMethod) xhttpOpts['uplink-http-method'] = String(ex.uplinkHTTPMethod);
-              if (ex.sessionPlacement) xhttpOpts['session-placement'] = String(ex.sessionPlacement);
-              if (ex.sessionKey) xhttpOpts['session-key'] = String(ex.sessionKey);
-              if (ex.sessionIDPlacement) xhttpOpts['session-placement'] = String(ex.sessionIDPlacement);
-              if (ex.sessionIDKey) xhttpOpts['session-key'] = String(ex.sessionIDKey);
-              if (ex.sessionIDTable) xhttpOpts['session-table'] = String(ex.sessionIDTable);
-              if (ex.sessionIDLength) xhttpOpts['session-length'] = String(ex.sessionIDLength);
-              if (ex.seqPlacement) xhttpOpts['seq-placement'] = String(ex.seqPlacement);
-              if (ex.seqKey) xhttpOpts['seq-key'] = String(ex.seqKey);
-              if (ex.uplinkDataPlacement) xhttpOpts['uplink-data-placement'] = String(ex.uplinkDataPlacement);
-              if (ex.uplinkDataKey) xhttpOpts['uplink-data-key'] = String(ex.uplinkDataKey);
-              if (ex.uplinkChunkSize) xhttpOpts['uplink-chunk-size'] = String(ex.uplinkChunkSize);
-              if (ex.scMaxEachPostBytes) xhttpOpts['sc-max-each-post-bytes'] = String(ex.scMaxEachPostBytes);
-              if (ex.scMinPostsIntervalMs) xhttpOpts['sc-min-posts-interval-ms'] = String(ex.scMinPostsIntervalMs);
-
-              if (ex.xmux && typeof ex.xmux === 'object') {
-                const reuse = {};
-                if (ex.xmux.maxConcurrency !== undefined) reuse['max-concurrency'] = String(ex.xmux.maxConcurrency);
-                if (ex.xmux.maxConnections !== undefined) reuse['max-connections'] = String(ex.xmux.maxConnections);
-                if (ex.xmux.cMaxReuseTimes !== undefined) reuse['c-max-reuse-times'] = String(ex.xmux.cMaxReuseTimes);
-                if (ex.xmux.hMaxRequestTimes !== undefined) reuse['h-max-request-times'] = String(ex.xmux.hMaxRequestTimes);
-                if (ex.xmux.hMaxReusableSecs !== undefined) reuse['h-max-reusable-secs'] = String(ex.xmux.hMaxReusableSecs);
-                if (ex.xmux.hKeepAlivePeriod !== undefined) reuse['h-keep-alive-period'] = Number(ex.xmux.hKeepAlivePeriod);
-                if (Object.keys(reuse).length) xhttpOpts['reuse-settings'] = reuse;
-              }
-
-              if (ex.downloadSettings && typeof ex.downloadSettings === 'object') {
-                const ds = ex.downloadSettings;
-                const dl = {};
-                if (ds.address) dl.server = stripBrackets(ds.address);
-                if (ds.port) dl.port = parsePort(ds.port, 443);
-                const dsSec = String(ds.security || '').toLowerCase();
-                if (dsSec === 'tls' || dsSec === 'reality') dl.tls = true;
-                if (ds.tlsSettings) {
-                  if (ds.tlsSettings.serverName) dl.servername = ds.tlsSettings.serverName;
-                  if (Array.isArray(ds.tlsSettings.alpn) && ds.tlsSettings.alpn.length) dl.alpn = ds.tlsSettings.alpn;
-                  if (ds.tlsSettings.fingerprint) dl['client-fingerprint'] = ds.tlsSettings.fingerprint;
-                  if (ds.tlsSettings.allowInsecure) dl['skip-cert-verify'] = true;
-                }
-                if (ds.realitySettings) {
-                  if (ds.realitySettings.serverName) dl.servername = ds.realitySettings.serverName;
-                  if (ds.realitySettings.fingerprint) dl['client-fingerprint'] = ds.realitySettings.fingerprint;
-                  dl['reality-opts'] = {
-                    'public-key': ds.realitySettings.publicKey || '',
-                    'short-id': ds.realitySettings.shortId || ''
-                  };
-                }
-                if (ds.xhttpSettings) {
-                  if (ds.xhttpSettings.path) dl.path = normalizeWsPath(ds.xhttpSettings.path);
-                  if (ds.xhttpSettings.host) dl.host = ds.xhttpSettings.host;
-                  if (ds.xhttpSettings.headers) dl.headers = ds.xhttpSettings.headers;
-                  if (typeof ds.xhttpSettings.noGRPCHeader === 'boolean') dl['no-grpc-header'] = ds.xhttpSettings.noGRPCHeader;
-                  if (ds.xhttpSettings.xPaddingBytes && String(ds.xhttpSettings.xPaddingBytes) !== '0-0') {
-                    dl['x-padding-bytes'] = String(ds.xhttpSettings.xPaddingBytes);
-                  }
-                }
-                if (Object.keys(dl).length) xhttpOpts['download-settings'] = dl;
-              }
             }
           } catch (_) {}
         }
@@ -613,7 +572,7 @@
         if (net === 'ws' || net === 'httpupgrade') {
           p.network = 'ws';
           const wsOpts = { path: normalizeWsPath(pathRaw) };
-          const wsHost = normalizeWsHost(hostRaw || sniRaw);
+          const wsHost = normalizeWsHost(hostRaw || (!isIpAddress(sniRaw) ? sniRaw : '') || (!isIpAddress(server) ? server : ''));
           if (wsHost) wsOpts.headers = { Host: wsHost };
           if (net === 'httpupgrade') wsOpts['v2ray-http-upgrade'] = true;
           p['ws-opts'] = wsOpts;
@@ -624,7 +583,7 @@
           p.network = 'h2';
           p['h2-opts'] = {
             path: normalizeWsPath(pathRaw),
-            host: parseListParam(hostRaw || sniRaw || server)
+            host: parseListParam(hostRaw || (!isIpAddress(sniRaw) ? sniRaw : '') || server)
           };
           return;
         }
@@ -653,6 +612,13 @@
         }
 
         p.network = 'tcp';
+      }
+
+      function normalizeVmessCipher(rawCipher) {
+        const c = String(rawCipher || 'auto').trim().toLowerCase();
+        const allowed = new Set(['auto', 'aes-128-gcm', 'chacha20-poly1305', 'none']);
+        if (!c || c === 'default') return 'auto';
+        return allowed.has(c) ? c : 'auto';
       }
 
       function parseVless(line) {
@@ -686,7 +652,8 @@
         }
 
         if (hasTls) {
-          p.servername = (q.get('sni') || q.get('host') || server).trim();
+          const sniVal = (q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : '')).trim();
+          if (sniVal) p.servername = sniVal;
           p['client-fingerprint'] = q.get('fp') || 'chrome';
           const alpn = parseListParam(q.get('alpn'));
           if (alpn.length) p.alpn = alpn;
@@ -727,7 +694,7 @@
 
           const sec = (q.get('security') || '').trim().toLowerCase();
           const hasTls = sec === 'tls' || isTruthyParam(q.get('tls'));
-          const cipher = (q.get('encryption') || q.get('scy') || 'auto').trim() || 'auto';
+          const cipher = normalizeVmessCipher(q.get('encryption') || q.get('scy') || 'auto');
 
           const p = {
             name: safeDecode(u.hash.slice(1)) || `${server}:${port}`,
@@ -744,7 +711,8 @@
           applyUriTransport(p, q.get('type') || q.get('net') || 'tcp', q, server, false, true);
 
           if (hasTls) {
-            p.servername = (q.get('sni') || q.get('host') || server).trim();
+            const sniVal = (q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : '')).trim();
+            if (sniVal) p.servername = sniVal;
             if (q.get('fp')) p['client-fingerprint'] = q.get('fp');
             const alpn = parseListParam(q.get('alpn'));
             if (alpn.length) p.alpn = alpn;
@@ -769,7 +737,7 @@
           const hostPort = decoded.slice(atIdx + 1);
           const cIdx = userInfo.indexOf(':');
           if (cIdx === -1) return null;
-          const cipher = userInfo.slice(0, cIdx).trim() || 'auto';
+          const cipher = normalizeVmessCipher(userInfo.slice(0, cIdx));
           const uuid = userInfo.slice(cIdx + 1).trim();
           const { server, port } = splitHostPort(hostPort);
           const q = new URLSearchParams(qStr);
@@ -793,7 +761,8 @@
           if (net === 'ws') {
             p.network = 'ws';
             const wsOpts = { path: normalizeWsPath(safeDecode(q.get('path') || '')) };
-            if (hostParam) wsOpts.headers = { Host: hostParam };
+            const effectiveHost = hostParam || (!isIpAddress(server) ? server : '');
+            if (effectiveHost) wsOpts.headers = { Host: effectiveHost };
             p['ws-opts'] = wsOpts;
           } else if (net === 'http') {
             p.network = 'http';
@@ -801,15 +770,19 @@
               method: 'GET',
               path: [normalizeWsPath(safeDecode(q.get('path') || ''))]
             };
-            if (hostParam) httpOpts.headers = { Host: [hostParam] };
+            const effectiveHost = hostParam || (!isIpAddress(server) ? server : '');
+            if (effectiveHost) httpOpts.headers = { Host: [effectiveHost] };
             p['http-opts'] = httpOpts;
           } else {
             p.network = 'tcp';
           }
 
           if (hasTls) {
-            p.servername = (q.get('peer') || q.get('sni') || hostParam || server).trim();
-            if (isTruthyParam(q.get('allowInsecure'))) p['skip-cert-verify'] = true;
+            const sniVal = (q.get('peer') || q.get('sni') || hostParam || (!isIpAddress(server) ? server : '')).trim();
+            if (sniVal) p.servername = sniVal;
+            if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
+              p['skip-cert-verify'] = true;
+            }
           }
           return p;
         }
@@ -833,13 +806,14 @@
           port,
           uuid: String(d.id || '').trim(),
           alterId: parseInt(d.aid || 0, 10) || 0,
-          cipher: String(d.scy || d.security || 'auto').trim() || 'auto',
+          cipher: normalizeVmessCipher(d.scy || d.security || 'auto'),
           udp: true
         };
         if (hasTls) p.tls = true;
 
         const rawHost = String(d.host || '').trim();
         const rawSni = String(d.sni || '').trim();
+        const fallbackHost = normalizeWsHost(rawHost) || (!isIpAddress(rawSni) ? rawSni : '') || (!isIpAddress(server) ? server : '');
 
         if (net === 'tcp' && headerType === 'http') {
           p.network = 'http';
@@ -853,8 +827,7 @@
         } else if (net === 'ws' || net === 'httpupgrade') {
           p.network = 'ws';
           const wsOpts = { path: normalizeWsPath(d.path) };
-          const wsHost = normalizeWsHost(rawHost || rawSni);
-          if (wsHost) wsOpts.headers = { Host: wsHost };
+          if (fallbackHost) wsOpts.headers = { Host: fallbackHost };
           if (net === 'httpupgrade') wsOpts['v2ray-http-upgrade'] = true;
           p['ws-opts'] = wsOpts;
         } else if (net === 'h2' || net === 'http') {
@@ -877,7 +850,8 @@
         }
 
         if (hasTls) {
-          p.servername = rawSni || normalizeWsHost(rawHost) || server;
+          const sniVal = rawSni || normalizeWsHost(rawHost) || (!isIpAddress(server) ? server : '');
+          if (sniVal) p.servername = sniVal;
           if (d.fp) p['client-fingerprint'] = String(d.fp).trim();
           const alpn = parseListParam(d.alpn);
           if (alpn.length) p.alpn = alpn;
@@ -907,8 +881,9 @@
             port,
             password,
             udp: true,
-            sni: (q.get('sni') || q.get('host') || server).trim()
+            sni: (q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : '')).trim()
           };
+          if (!p.sni) delete p.sni;
           if (q.get('fp')) p['client-fingerprint'] = q.get('fp');
           if (isTruthyParam(q.get('allowInsecure')) || isTruthyParam(q.get('insecure'))) {
             p['skip-cert-verify'] = true;
@@ -1050,10 +1025,6 @@
         return re.test(text);
       }
 
-      function isIpAddress(host) {
-        return /^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':');
-      }
-
       async function fetchWithTimeout(url, options = {}, timeoutMs = 1600) {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -1065,7 +1036,7 @@
       }
 
       async function resolveIp(host) {
-        if (isIpAddress(host)) return host;
+        if (isIpAddress(host)) return stripBrackets(host);
         const endpoints = [
           `https://dns.alidns.com/resolve?name=${encodeURIComponent(host)}&type=1`,
           `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`
@@ -1340,6 +1311,8 @@
             geoCheckedCount
           } = await classifyAiNodes(proxies);
 
+          const testUrl = 'https://www.gstatic.com/generate_204';
+
           const proxyGroups = [
             {
               name: '🚀 手动选择',
@@ -1349,10 +1322,9 @@
             {
               name: '♻️ 自动选择',
               type: 'url-test',
-              url: 'http://www.gstatic.com/generate_204',
+              url: testUrl,
               interval: 300,
               tolerance: 50,
-              lazy: true,
               proxies: functionalNames
             },
             {
@@ -1408,7 +1380,7 @@
             {
               name: '⚖️ 负载均衡',
               type: 'load-balance',
-              url: 'http://www.gstatic.com/generate_204',
+              url: testUrl,
               interval: 300,
               strategy: 'consistent-hashing',
               proxies: functionalNames
@@ -1425,7 +1397,7 @@
             }
           ];
 
-          // 彻底修复 FlClash 安卓端测速失败：移除 system 与 direct-nameserver，采用纯正稳定 DNS
+          // 兼容 FlClash / Mihomo 的稳健 DNS 与规则配置
           const cfg = {
             'mixed-port': 7890,
             'allow-lan': false,
