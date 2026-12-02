@@ -39,25 +39,42 @@
       padding: 14px;
       line-height: 1.5;
     }
+    #app-root {
+      max-width: 820px;
+      margin: 0 auto;
+    }
     .row { display: flex; gap: 8px; margin-bottom: 10px; }
-    input[type="text"], input[type="password"], textarea, button {
+    .field-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+      min-width: 0;
+    }
+    .field-label {
+      font-size: 0.76rem;
+      color: var(--sub);
+      padding-left: 2px;
+    }
+    input[type="text"], input[type="url"], input[type="password"], textarea, button {
       width: 100%;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--card);
       color: var(--text);
       padding: 10px 12px;
-      font-size: 0.92rem;
+      font-size: 15px;
     }
     textarea {
-      height: 165px;
+      height: 175px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px;
       margin-bottom: 8px;
       resize: vertical;
     }
     .opt-row {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 8px;
       margin-bottom: 10px;
       font-size: 0.84rem;
@@ -67,6 +84,8 @@
     .opt-row input[type="checkbox"] {
       width: 16px;
       height: 16px;
+      margin-top: 2px;
+      flex-shrink: 0;
       accent-color: var(--accent);
       cursor: pointer;
     }
@@ -134,30 +153,52 @@
       white-space: pre;
       word-break: normal;
     }
+    @media (max-width: 540px) {
+      .cred-row, .btn-row { flex-direction: column; }
+    }
   </style>
 </head>
 <body>
   <div id="app-root">
+    <div class="row cred-row">
+      <div class="field-wrap">
+        <input
+          id="gistId"
+          type="text"
+          inputmode="latin"
+          autocapitalize="off"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="Secret Gist ID 或 Gist 网页链接"
+        />
+      </div>
+      <div class="field-wrap">
+        <input
+          id="token"
+          type="password"
+          autocapitalize="off"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="GitHub Token (gist权限)"
+        />
+      </div>
+    </div>
+
     <div class="row">
-      <input
-        id="gistId"
-        type="text"
-        inputmode="latin"
-        autocapitalize="off"
-        autocomplete="off"
-        autocorrect="off"
-        spellcheck="false"
-        placeholder="Secret Gist ID 或 Gist 网页链接"
-      />
-      <input
-        id="token"
-        type="password"
-        autocapitalize="off"
-        autocomplete="off"
-        autocorrect="off"
-        spellcheck="false"
-        placeholder="GitHub Token (gist权限)"
-      />
+      <div class="field-wrap">
+        <span class="field-label">CORS 代理 Worker（抓取订阅 URL 时自动调用，可留默认）</span>
+        <input
+          id="workerUrl"
+          type="url"
+          autocapitalize="off"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="https://rough-snow-e6d2.miyako.workers.dev/"
+        />
+      </div>
     </div>
 
     <textarea
@@ -166,7 +207,7 @@
       autocomplete="off"
       autocorrect="off"
       spellcheck="false"
-      placeholder="粘贴节点链接（vless / vmess / trojan / ss / hy2 / tuic / anytls）或 Base64 订阅内容..."
+      placeholder="粘贴一个或多个订阅链接（http(s)://... 每行一个），或直接粘贴节点链接（vless / vmess / trojan / ss / hy2 / tuic / anytls）、Base64 订阅内容..."
     ></textarea>
 
     <div class="opt-row">
@@ -198,9 +239,12 @@
     (function () {
       'use strict';
 
+      const DEFAULT_WORKER_URL = 'https://rough-snow-e6d2.miyako.workers.dev/';
+
       const root = document.getElementById('app-root');
       const gistEl = document.getElementById('gistId');
       const tokenEl = document.getElementById('token');
+      const workerEl = document.getElementById('workerUrl');
       const inputEl = document.getElementById('input');
       const skipCertEl = document.getElementById('skipCert');
       const msgEl = document.getElementById('msg');
@@ -216,6 +260,7 @@
 
       const KEY_GIST = 'sub_gist_id_v2';
       const KEY_TOKEN = 'sub_gist_token_v2';
+      const KEY_WORKER = 'sub_worker_url_v2';
       const KEY_RAW_URL = 'sub_last_raw_url_v2';
       const KEY_INSTANT_URL = 'sub_last_instant_url_v2';
       const KEY_SKIP_CERT = 'sub_skip_cert_v2';
@@ -239,20 +284,34 @@
           .replace(/(\/raw\/)[0-9a-fA-F]{7,40}\//, '$1');
       }
 
-      function isValidUrl(u) {
+      function isValidGistUrl(u) {
         return /^https:\/\/gist\.githubusercontent\.com\/.+/.test(String(u || '').trim());
+      }
+
+      function normalizeWorkerUrl(u) {
+        const s = String(u || '').trim();
+        if (!s) return DEFAULT_WORKER_URL;
+        return /^https?:\/\//i.test(s) ? s : DEFAULT_WORKER_URL;
+      }
+
+      function buildWorkerProxyUrl(workerBase, targetUrl) {
+        const base = normalizeWorkerUrl(workerBase);
+        if (/[?&]url=$/i.test(base)) {
+          return `${base}${encodeURIComponent(targetUrl)}`;
+        }
+        return `${base.replace(/\/+$/, '')}/?url=${encodeURIComponent(targetUrl)}`;
       }
 
       let currentRawUrl = toLatestGistRawUrl(localStorage.getItem(KEY_RAW_URL) || '');
       let currentInstantUrl = localStorage.getItem(KEY_INSTANT_URL) || '';
 
-      if (isValidUrl(currentRawUrl)) {
+      if (isValidGistUrl(currentRawUrl)) {
         localStorage.setItem(KEY_RAW_URL, currentRawUrl);
       } else {
         currentRawUrl = '';
         localStorage.removeItem(KEY_RAW_URL);
       }
-      if (!isValidUrl(currentInstantUrl)) {
+      if (!isValidGistUrl(currentInstantUrl)) {
         currentInstantUrl = currentRawUrl;
         localStorage.removeItem(KEY_INSTANT_URL);
       }
@@ -271,6 +330,9 @@
       } else {
         localStorage.removeItem(KEY_TOKEN);
       }
+
+      const savedWorker = (localStorage.getItem(KEY_WORKER) || '').trim();
+      workerEl.value = savedWorker && /^https?:\/\//i.test(savedWorker) ? savedWorker : DEFAULT_WORKER_URL;
 
       skipCertEl.checked = localStorage.getItem(KEY_SKIP_CERT) === '1';
       skipCertEl.addEventListener('change', () => {
@@ -295,6 +357,12 @@
         else localStorage.removeItem(KEY_TOKEN);
       });
 
+      workerEl.addEventListener('input', () => {
+        const w = workerEl.value.trim();
+        if (w) localStorage.setItem(KEY_WORKER, w);
+        else localStorage.removeItem(KEY_WORKER);
+      });
+
       function setStatus(text, isError = false) {
         msgEl.textContent = text;
         msgEl.className = isError ? 'error' : '';
@@ -304,7 +372,7 @@
         isSubmitting = loading;
         pushBtn.disabled = loading;
         clearBtn.disabled = loading;
-        pushBtn.textContent = loading ? '正在检测并更新...' : '转换并更新私密 Gist';
+        pushBtn.textContent = loading ? '正在抓取并转换...' : '转换并更新私密 Gist';
       }
 
       function formatNow() {
@@ -359,6 +427,7 @@
           s.includes('#') ||
           s.startsWith('-') ||
           s.startsWith(':') ||
+          s.endsWith(':') ||
           s.startsWith('@') ||
           s.startsWith('[') ||
           s.startsWith('{')
@@ -421,6 +490,251 @@
           }).join('\n');
         }
         return `${pad}${yamlScalar(val)}`;
+      }
+
+      // 轻量级 Clash YAML proxies: 解析器（兼容花括号流式格式与多行缩进格式）
+      function stripYamlComment(line) {
+        let quote = null;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (quote) {
+            if (quote === '"' && ch === '\\') { i++; continue; }
+            if (ch === quote) quote = null;
+          } else {
+            if (ch === '"' || ch === "'") quote = ch;
+            else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+              return line.slice(0, i).trimEnd();
+            }
+          }
+        }
+        return line;
+      }
+
+      function parseYamlScalarValue(raw) {
+        const s = String(raw || '').trim();
+        if (!s || s === 'null' || s === '~') return null;
+        if (s === 'true') return true;
+        if (s === 'false') return false;
+        if (/^-?\d+$/.test(s)) {
+          const n = Number(s);
+          if (Number.isSafeInteger(n)) return n;
+        }
+        if (/^-?\d+\.\d+$/.test(s)) {
+          const n = Number(s);
+          if (Number.isFinite(n)) return n;
+        }
+        if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+          if (s.startsWith('"')) {
+            try { return JSON.parse(s); } catch (_) { return s.slice(1, -1); }
+          }
+          return s.slice(1, -1).replace(/''/g, "'");
+        }
+        return s;
+      }
+
+      function splitFlowItems(inner) {
+        const items = [];
+        let cur = '';
+        let quote = null;
+        let depthBrace = 0;
+        let depthBracket = 0;
+        for (let i = 0; i < inner.length; i++) {
+          const ch = inner[i];
+          if (quote) {
+            cur += ch;
+            if (quote === '"' && ch === '\\' && i + 1 < inner.length) {
+              cur += inner[++i];
+              continue;
+            }
+            if (ch === quote) quote = null;
+            continue;
+          }
+          if (ch === '"' || ch === "'") {
+            quote = ch;
+            cur += ch;
+          } else if (ch === '{') {
+            depthBrace++;
+            cur += ch;
+          } else if (ch === '}') {
+            depthBrace = Math.max(0, depthBrace - 1);
+            cur += ch;
+          } else if (ch === '[') {
+            depthBracket++;
+            cur += ch;
+          } else if (ch === ']') {
+            depthBracket = Math.max(0, depthBracket - 1);
+            cur += ch;
+          } else if (ch === ',' && depthBrace === 0 && depthBracket === 0) {
+            if (cur.trim()) items.push(cur.trim());
+            cur = '';
+          } else {
+            cur += ch;
+          }
+        }
+        if (cur.trim()) items.push(cur.trim());
+        return items;
+      }
+
+      function findUnquotedColon(str) {
+        let quote = null;
+        let depthBrace = 0;
+        let depthBracket = 0;
+        for (let i = 0; i < str.length; i++) {
+          const ch = str[i];
+          if (quote) {
+            if (quote === '"' && ch === '\\') { i++; continue; }
+            if (ch === quote) quote = null;
+            continue;
+          }
+          if (ch === '"' || ch === "'") quote = ch;
+          else if (ch === '{') depthBrace++;
+          else if (ch === '}') depthBrace = Math.max(0, depthBrace - 1);
+          else if (ch === '[') depthBracket++;
+          else if (ch === ']') depthBracket = Math.max(0, depthBracket - 1);
+          else if (ch === ':' && depthBrace === 0 && depthBracket === 0) {
+            if (i + 1 === str.length || /\s/.test(str[i + 1])) return i;
+          }
+        }
+        return -1;
+      }
+
+      function parseYamlInlineValue(raw) {
+        const s = String(raw || '').trim();
+        if (s.startsWith('{') && s.endsWith('}')) {
+          const obj = {};
+          for (const part of splitFlowItems(s.slice(1, -1))) {
+            const cIdx = findUnquotedColon(part);
+            if (cIdx !== -1) {
+              const k = String(parseYamlScalarValue(part.slice(0, cIdx)));
+              const v = parseYamlInlineValue(part.slice(cIdx + 1));
+              obj[k] = v;
+            }
+          }
+          return obj;
+        }
+        if (s.startsWith('[') && s.endsWith(']')) {
+          return splitFlowItems(s.slice(1, -1)).map(parseYamlInlineValue);
+        }
+        return parseYamlScalarValue(s);
+      }
+
+      function parseYamlBlock(lines, startIdx, minIndent) {
+        const items = [];
+        let obj = null;
+        let isSeq = null;
+        let i = startIdx;
+
+        while (i < lines.length) {
+          const entry = lines[i];
+          if (entry.indent < minIndent) break;
+
+          if (isSeq === null) {
+            isSeq = entry.text.startsWith('- ') || entry.text === '-';
+          }
+
+          if (isSeq) {
+            if (entry.indent > minIndent || !(entry.text.startsWith('- ') || entry.text === '-')) break;
+            const afterDash = entry.text.slice(1).trim();
+            i++;
+
+            if (!afterDash) {
+              if (i < lines.length && lines[i].indent > entry.indent) {
+                const sub = parseYamlBlock(lines, i, lines[i].indent);
+                items.push(sub.value);
+                i = sub.nextIdx;
+              } else {
+                items.push(null);
+              }
+            } else if (afterDash.startsWith('{') || afterDash.startsWith('[')) {
+              items.push(parseYamlInlineValue(afterDash));
+            } else {
+              const cIdx = findUnquotedColon(afterDash);
+              if (cIdx !== -1) {
+                const virtualIndent = entry.indent + 2;
+                const synthetic = [{ indent: virtualIndent, text: afterDash }];
+                let j = i;
+                while (j < lines.length && (lines[j].indent > entry.indent || (lines[j].indent === entry.indent && !lines[j].text.startsWith('-')))) {
+                  if (lines[j].indent < virtualIndent) break;
+                  synthetic.push(lines[j]);
+                  j++;
+                }
+                const sub = parseYamlBlock(synthetic, 0, virtualIndent);
+                items.push(sub.value);
+                i = j;
+              } else {
+                items.push(parseYamlInlineValue(afterDash));
+              }
+            }
+          } else {
+            if (!obj) obj = {};
+            if (entry.indent > minIndent) { i++; continue; }
+            const cIdx = findUnquotedColon(entry.text);
+            if (cIdx === -1) { i++; continue; }
+            const key = String(parseYamlScalarValue(entry.text.slice(0, cIdx)));
+            const rest = entry.text.slice(cIdx + 1).trim();
+            i++;
+
+            if (rest) {
+              obj[key] = parseYamlInlineValue(rest);
+            } else if (i < lines.length && lines[i].indent > entry.indent) {
+              const sub = parseYamlBlock(lines, i, lines[i].indent);
+              obj[key] = sub.value;
+              i = sub.nextIdx;
+            } else {
+              obj[key] = null;
+            }
+          }
+        }
+
+        return { value: isSeq ? items : (obj || {}), nextIdx: i };
+      }
+
+      function extractProxiesFromClashYaml(yamlText) {
+        const rawLines = String(yamlText || '').split(/\r?\n/);
+        let inProxies = false;
+        let inlineRest = '';
+        const blockLines = [];
+
+        for (const rawLine of rawLines) {
+          const cleaned = stripYamlComment(rawLine);
+          if (!cleaned.trim()) continue;
+          const indent = cleaned.search(/\S/);
+          const text = cleaned.trim();
+
+          if (!inProxies) {
+            if (indent === 0 && /^proxies\s*:/.test(text)) {
+              inProxies = true;
+              inlineRest = text.replace(/^proxies\s*:/, '').trim();
+              if (inlineRest) {
+                const parsed = parseYamlInlineValue(inlineRest);
+                return Array.isArray(parsed) ? parsed : [];
+              }
+            }
+            continue;
+          }
+
+          if (indent === 0) break;
+          blockLines.push({ indent, text });
+        }
+
+        if (!inProxies || !blockLines.length) return [];
+        const res = parseYamlBlock(blockLines, 0, blockLines[0].indent);
+        return Array.isArray(res.value) ? res.value : [];
+      }
+
+      function normalizeYamlProxy(rawProxy) {
+        if (!rawProxy || typeof rawProxy !== 'object') return null;
+        const p = { ...rawProxy };
+        if (!p.server || !p.port || !p.type) return null;
+        p.type = String(p.type).trim().toLowerCase();
+        if (p.type === 'hy2') p.type = 'hysteria2';
+        p.server = stripBrackets(String(p.server));
+        p.port = parsePort(p.port, 443);
+        p.name = cleanInvisible(p.name || '') || `${p.server}:${p.port}`;
+        if (p.uuid) p.uuid = normalizeUuid(p.uuid);
+        if (p.type === 'vmess' && p.alterId === undefined) p.alterId = 0;
+        if (p.type === 'vmess' && !p.cipher) p.cipher = 'auto';
+        return p;
       }
 
       function safeDecode(str) {
@@ -582,7 +896,7 @@
       }
 
       function splitHostPort(hostPort) {
-        const s = cleanInvisible(hostPort);
+        const s = cleanInvisible(hostPort).replace(/\/+$/, '');
         if (s.startsWith('[')) {
           const endIdx = s.indexOf(']');
           if (endIdx !== -1) {
@@ -1186,6 +1500,56 @@
         return null;
       }
 
+      function parseTextToProxies(text) {
+        const list = [];
+        const trimmed = String(text || '').trim();
+        if (!trimmed) return list;
+
+        if (/^proxies\s*:/m.test(trimmed)) {
+          const yamlProxies = extractProxiesFromClashYaml(trimmed);
+          for (const item of yamlProxies) {
+            const p = normalizeYamlProxy(item);
+            if (p) list.push(p);
+          }
+          if (list.length) return list;
+        }
+
+        let content = trimmed;
+        if (!content.includes('://')) {
+          try {
+            content = b64DecodeUtf8(content);
+          } catch (_) {}
+          if (/^proxies\s*:/m.test(content)) {
+            const yamlProxies = extractProxiesFromClashYaml(content);
+            for (const item of yamlProxies) {
+              const p = normalizeYamlProxy(item);
+              if (p) list.push(p);
+            }
+            if (list.length) return list;
+          }
+        }
+
+        for (const l of content.split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
+          if (l.includes('://')) {
+            try {
+              const p = parseLine(l);
+              if (p && p.server && p.port) list.push(p);
+            } catch (_) {}
+          } else if (/^[A-Za-z0-9+/=_-]{20,}$/.test(l)) {
+            try {
+              const decodedLine = b64DecodeUtf8(l);
+              for (const subL of decodedLine.split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
+                try {
+                  const p = parseLine(subL);
+                  if (p && p.server && p.port) list.push(p);
+                } catch (_) {}
+              }
+            } catch (_) {}
+          }
+        }
+        return list;
+      }
+
       function getProxyFingerprint(p) {
         return [
           p.type,
@@ -1412,7 +1776,11 @@
         const gistId = sanitizeGistId(gistEl.value);
         gistEl.value = gistId;
         const token = tokenEl.value.trim();
-        let raw = inputEl.value.trim();
+        const workerBase = normalizeWorkerUrl(workerEl.value);
+        workerEl.value = workerBase;
+        localStorage.setItem(KEY_WORKER, workerBase);
+
+        const raw = inputEl.value.trim();
 
         if (!gistId || gistId.length < 16) {
           setStatus('Gist ID 格式不正确，请检查或直接粘贴完整 Gist 链接', true);
@@ -1423,63 +1791,104 @@
           return;
         }
         if (!raw) {
-          setStatus('请粘贴节点链接或 Base64 订阅内容', true);
-          return;
-        }
-
-        if (/^https?:\/\/\S+$/i.test(raw)) {
-          setStatus('检测到您粘贴的是订阅网址。受浏览器跨域安全限制，请先在浏览器打开该链接下载文本/Base64 内容，再粘贴到此处转换。', true);
-          return;
-        }
-
-        if (!raw.includes('://')) {
-          try {
-            raw = b64DecodeUtf8(raw);
-          } catch (_) {
-            setStatus('Base64 解码失败，请检查粘贴内容是否完整', true);
-            return;
-          }
-        }
-
-        const forceSkipCert = !!skipCertEl.checked;
-        const proxies = [];
-        const seenNames = new Set();
-        const seenFingerprints = new Set();
-        let dedupCount = 0;
-        const protoStats = {};
-
-        for (const l of raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
-          try {
-            const p = parseLine(l);
-            if (p && p.server && p.port) {
-              if (forceSkipCert && (p.tls === true || ['trojan', 'hysteria2', 'tuic', 'anytls'].includes(p.type))) {
-                p['skip-cert-verify'] = true;
-              }
-              const fp = getProxyFingerprint(p);
-              if (seenFingerprints.has(fp)) {
-                dedupCount++;
-                continue;
-              }
-              seenFingerprints.add(fp);
-
-              const base = cleanInvisible(p.name).replace(/["'\\]/g, '').trim() || 'Node';
-              let nm = base, i = 1;
-              while (seenNames.has(nm)) nm = `${base}_${i++}`;
-              seenNames.add(nm);
-              p.name = nm;
-              proxies.push(p);
-              protoStats[p.type] = (protoStats[p.type] || 0) + 1;
-            }
-          } catch (_) {}
-        }
-
-        if (!proxies.length) {
-          setStatus('未解析出有效节点，请检查链接格式（支持 vless / vmess / trojan / ss / hy2 / tuic / anytls）', true);
+          setStatus('请粘贴订阅 URL、节点链接或 Base64 订阅内容', true);
           return;
         }
 
         setSubmitting(true);
         try {
+          const rawLines = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+          const subUrls = [];
+          const directChunks = [];
+
+          if (!raw.includes('://')) {
+            directChunks.push(raw);
+          } else {
+            for (const line of rawLines) {
+              if (/^https?:\/\/\S+$/i.test(line)) {
+                if (!subUrls.includes(line)) subUrls.push(line);
+              } else {
+                directChunks.push(line);
+              }
+            }
+          }
+
+          const rawProxies = [];
+          const fetchErrors = [];
+          let fetchedOkCount = 0;
+
+          if (subUrls.length) {
+            for (let idx = 0; idx < subUrls.length; idx++) {
+              const targetUrl = subUrls[idx];
+              setStatus(`正在通过 Worker 代理抓取第 ${idx + 1}/${subUrls.length} 个订阅...`);
+              try {
+                const proxyUrl = buildWorkerProxyUrl(workerBase, targetUrl);
+                const res = await fetchWithTimeout(proxyUrl, { method: 'GET' }, 15000);
+                if (!res.ok) {
+                  fetchErrors.push(`订阅 ${idx + 1} 返回 HTTP ${res.status}`);
+                  continue;
+                }
+                const bodyText = await res.text();
+                if (!bodyText || !bodyText.trim()) {
+                  fetchErrors.push(`订阅 ${idx + 1} 返回内容为空`);
+                  continue;
+                }
+                if (/^\s*<!doctype\s+html|^\s*<html/i.test(bodyText)) {
+                  fetchErrors.push(`订阅 ${idx + 1} 返回了网页而非订阅数据`);
+                  continue;
+                }
+                const parsedFromSub = parseTextToProxies(bodyText);
+                if (!parsedFromSub.length) {
+                  fetchErrors.push(`订阅 ${idx + 1} 未解析出有效节点`);
+                  continue;
+                }
+                fetchedOkCount++;
+                rawProxies.push(...parsedFromSub);
+              } catch (err) {
+                const reason = err && err.name === 'AbortError' ? '请求超时' : (err.message || '网络异常');
+                fetchErrors.push(`订阅 ${idx + 1} 抓取失败（${reason}）`);
+              }
+            }
+          }
+
+          if (directChunks.length) {
+            rawProxies.push(...parseTextToProxies(directChunks.join('\n')));
+          }
+
+          const forceSkipCert = !!skipCertEl.checked;
+          const proxies = [];
+          const seenNames = new Set();
+          const seenFingerprints = new Set();
+          let dedupCount = 0;
+          const protoStats = {};
+
+          for (const p of rawProxies) {
+            if (!p || !p.server || !p.port) continue;
+            if (forceSkipCert && (p.tls === true || ['trojan', 'hysteria2', 'tuic', 'anytls'].includes(p.type))) {
+              p['skip-cert-verify'] = true;
+            }
+            const fp = getProxyFingerprint(p);
+            if (seenFingerprints.has(fp)) {
+              dedupCount++;
+              continue;
+            }
+            seenFingerprints.add(fp);
+
+            const base = cleanInvisible(p.name).replace(/["'\\]/g, '').trim() || 'Node';
+            let nm = base, i = 1;
+            while (seenNames.has(nm)) nm = `${base}_${i++}`;
+            seenNames.add(nm);
+            p.name = nm;
+            proxies.push(p);
+            protoStats[p.type] = (protoStats[p.type] || 0) + 1;
+          }
+
+          if (!proxies.length) {
+            const errDetail = fetchErrors.length ? `：${fetchErrors.join('；')}` : '，请检查订阅链接或节点格式（支持 vless / vmess / trojan / ss / hy2 / tuic / anytls）';
+            setStatus(`未解析出有效节点${errDetail}`, true);
+            return;
+          }
+
           setStatus('正在智能检测 ChatGPT / Gemini 节点支持情况...');
           const allNames = proxies.map(p => p.name);
           const realNames = proxies.filter(p => !INFO_NODE_RE.test(p.name)).map(p => p.name);
@@ -1811,6 +2220,7 @@
 
             const protoDetail = Object.entries(protoStats).map(([k, v]) => `${k} ${v}`).join(' / ');
             const extraNote = [
+              subUrls.length ? `已抓取订阅 ${fetchedOkCount}/${subUrls.length} 个` : '',
               dedupCount ? `已去重 ${dedupCount} 条` : '',
               filteredInfoCount ? `已过滤 ${filteredInfoCount} 个提示节点` : ''
             ].filter(Boolean).join('，');
@@ -1825,7 +2235,8 @@
               ? `✨ Gemini 组：已收录 ${geminiSupported.length} 个支持节点${geminiRejected.length ? `（已排除 ${geminiRejected.length} 个：${geminiRejected.join('、')}）` : ''}`
               : `✨ Gemini 组：无支持节点（已设为 REJECT，原 ${geminiRejected.length} 个不支持节点均未收录）`;
             const geoNote = geoCheckedCount ? `\n🌐 其中 ${geoCheckedCount} 个无地区名称节点已通过服务器 IP 归属地自动判定。` : '';
-            aiSummaryEl.textContent = `${gptText}\n${geminiText}${geoNote}\n💡 若刚更新完立刻在 FlClash 测试，请点右侧「复制即时链接（0秒生效）」导入，避免命中 GitHub 5 分钟缓存。`;
+            const warnNote = fetchErrors.length ? `\n⚠️ 部分订阅抓取异常：${fetchErrors.join('；')}` : '';
+            aiSummaryEl.textContent = `${gptText}\n${geminiText}${geoNote}${warnNote}\n💡 若刚更新完立刻在 FlClash 测试，请点右侧「复制即时链接（0秒生效）」导入，避免命中 GitHub 5 分钟缓存。`;
 
             urlEl.textContent = `永久订阅：${currentRawUrl}`;
             copyBtnRow.style.display = 'flex';
