@@ -103,6 +103,14 @@
     .btn-row { display: none; gap: 8px; margin-top: 8px; }
     .btn-copy { background: var(--accent); color: #fff; flex: 1; font-size: 0.85rem; }
     .btn-instant { background: var(--accent-alt); color: #fff; flex: 1; font-size: 0.85rem; }
+    .btn-mini {
+      width: auto;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      background: var(--accent);
+      color: #fff;
+      border-radius: 6px;
+    }
     .status-box {
       margin-top: 10px;
       padding: 10px 12px;
@@ -136,6 +144,12 @@
       display: none;
       font-size: 0.80rem;
     }
+    .yaml-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
     #yamlDetails summary {
       cursor: pointer;
       color: var(--sub);
@@ -143,7 +157,7 @@
     }
     #yamlPreview {
       margin-top: 6px;
-      max-height: 240px;
+      max-height: 260px;
       overflow: auto;
       padding: 8px;
       border-radius: 6px;
@@ -229,7 +243,12 @@
         <button type="button" id="copyInstantBtn" class="btn-instant" onclick="copySubUrl(true)">复制即时链接（0秒生效）</button>
       </div>
       <details id="yamlDetails">
-        <summary>查看生成的标准 YAML 配置（核对节点用）</summary>
+        <summary>
+          <span class="yaml-head">
+            <span>查看生成的标准 YAML 配置（核对节点用）</span>
+            <button type="button" id="copyYamlBtn" class="btn-mini" onclick="copyYamlContent(event)">复制 YAML</button>
+          </span>
+        </summary>
         <pre id="yamlPreview"></pre>
       </details>
     </div>
@@ -255,6 +274,7 @@
       const copyInstantBtn = document.getElementById('copyInstantBtn');
       const yamlDetails = document.getElementById('yamlDetails');
       const yamlPreview = document.getElementById('yamlPreview');
+      const copyYamlBtn = document.getElementById('copyYamlBtn');
       const clearBtn = document.getElementById('clearBtn');
       const pushBtn = document.getElementById('pushBtn');
 
@@ -381,6 +401,21 @@
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
       }
 
+      async function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          root.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+      }
+
       window.clearInput = function () {
         if (isSubmitting) return;
         inputEl.value = '';
@@ -392,23 +427,26 @@
         const btn = useInstant ? copyInstantBtn : copyBtn;
         if (!targetUrl) return;
         try {
-          if (navigator.clipboard && window.isSecureContext) {
-            await navigator.clipboard.writeText(targetUrl);
-          } else {
-            const ta = document.createElement('textarea');
-            ta.value = targetUrl;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            root.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            ta.remove();
-          }
+          await copyText(targetUrl);
           const oldText = btn.textContent;
           btn.textContent = '已复制 ✓';
           setTimeout(() => { btn.textContent = oldText; }, 1800);
         } catch (_) {
           setStatus('复制失败，请手动复制上方链接', true);
+        }
+      };
+
+      window.copyYamlContent = async function (e) {
+        if (e) e.preventDefault();
+        const content = yamlPreview.textContent || '';
+        if (!content) return;
+        try {
+          await copyText(content);
+          const oldText = copyYamlBtn.textContent;
+          copyYamlBtn.textContent = '已复制 ✓';
+          setTimeout(() => { copyYamlBtn.textContent = oldText; }, 1800);
+        } catch (_) {
+          setStatus('YAML 复制失败，请手动全选复制', true);
         }
       };
 
@@ -1556,8 +1594,12 @@
           String(p.server).toLowerCase(),
           p.port,
           p.uuid || p.password || p.token || '',
+          p.cipher || '',
+          p.flow || '',
+          p.plugin || '',
           p.network || '',
           p.servername || p.sni || '',
+          (p['reality-opts'] && p['reality-opts']['public-key']) || '',
           (p['ws-opts'] && p['ws-opts'].path) ||
           (p['xhttp-opts'] && p['xhttp-opts'].path) ||
           (p['grpc-opts'] && p['grpc-opts']['grpc-service-name']) || ''
@@ -1634,14 +1676,15 @@
           'sin', 'tpe', 'tsa', 'khh', 'icn', 'gmp', 'pus', 'sel',
           'lhr', 'lgw', 'lon', 'fra', 'muc', 'ber', 'cdg', 'par', 'ams',
           'yyz', 'yvr', 'yul', 'syd', 'mel', 'bne', 'zrh', 'arn', 'hel', 'osl',
-          'dub', 'mxp', 'fco', 'mad', 'bcn', 'waw', 'ist', 'bom', 'del', 'maa',
+          'dub', 'mxp', 'fco', 'mad', 'bcn', 'waw', 'ist', 'bom', 'del', 'maa', 'blr',
           'bkk', 'kul', 'sgn', 'han', 'mnl', 'cgk', 'gru', 'eze', 'mex', 'dxb', 'auh'
         ];
 
         const commonBlockedTextRe = /(香港|hong\s*kong|港区|港线|港节点|(?:^|[\s|_\-\[\(【])港(?:[\s|_\-\]\)】0-9]|$)|🇭🇰|澳门|macao|macau|🇲🇴|中国|大陆|国内|china|回国|🇨🇳|俄罗斯|俄国|russia|莫斯科|圣彼得堡|🇷🇺|白俄|belarus|🇧🇾|朝鲜|north\s*korea|🇰🇵|伊朗|iran|🇮🇷|古巴|cuba|🇨🇺|叙利亚|syria|🇸🇾)/i;
+        // 排除易与中国线路/其他地区冲突的缩写：cn2(电信CN2)、cu(联通)、can(加拿大)、blr(班加罗尔)
         const commonBlockedCodes = [
-          'hk', 'hkg', 'mo', 'mfm', 'cn', 'pek', 'pkx', 'pvg', 'sha', 'can', 'szx', 'ctu', 'ckg', 'hgh', 'bjs',
-          'ru', 'mow', 'svo', 'dme', 'vko', 'led', 'blr', 'msq', 'kp', 'fnj', 'ir', 'ika', 'thr', 'cu', 'hav', 'sy', 'dam'
+          'hk', 'hkg', 'mo', 'mfm', 'cn', 'pek', 'pkx', 'pvg', 'sha', 'szx', 'ctu', 'ckg', 'hgh', 'bjs',
+          'ru', 'mow', 'svo', 'dme', 'vko', 'led', 'msq', 'kp', 'fnj', 'ir', 'ika', 'thr', 'hav', 'sy', 'dam'
         ];
 
         const veTextRe = /(委内瑞拉|venezuela|🇻🇪)/i;
@@ -1650,12 +1693,13 @@
         const needGeoCheck = [];
         for (const p of proxies) {
           const nm = p.name;
+          const nmClean = nm.replace(/cn2(?:-?gia)?/gi, ' ');
           if (INFO_NODE_RE.test(nm) || globalNoAiRe.test(nm)) continue;
           const hasRegionHint =
             supportedRegionTextRe.test(nm) ||
             hasCode(nm, supportedCodes) ||
-            commonBlockedTextRe.test(nm) ||
-            hasCode(nm, commonBlockedCodes) ||
+            commonBlockedTextRe.test(nmClean) ||
+            hasCode(nmClean, commonBlockedCodes) ||
             veTextRe.test(nm) ||
             hasCode(nm, veCodes);
           const hasAiHint =
@@ -1687,7 +1731,6 @@
 
         const gptPriority = [], gptNormal = [], gptRejected = [];
         const geminiPriority = [], geminiNormal = [], geminiRejected = [];
-        const generalAiPriority = [], generalAiNormal = [];
 
         const gptBlockedCC = new Set(['HK', 'MO', 'CN', 'RU', 'BY', 'KP', 'IR', 'CU', 'SY', 'VE']);
         const geminiBlockedCC = new Set(['HK', 'MO', 'CN', 'RU', 'BY', 'KP', 'IR', 'CU', 'SY']);
@@ -1699,6 +1742,7 @@
 
         for (const p of proxies) {
           const nm = p.name;
+          const nmClean = nm.replace(/cn2(?:-?gia)?/gi, ' ');
           const cc = geoMap.get(nm) || '';
 
           if (INFO_NODE_RE.test(nm) || globalNoAiRe.test(nm)) {
@@ -1710,7 +1754,7 @@
           const hasSupportedRegionName = supportedRegionTextRe.test(nm) || hasCode(nm, supportedCodes);
           const isTransitWithSupportedDest = hasSupportedRegionName && /(中转|专线|入口|->|→|relay|transit)/i.test(nm);
 
-          const isCommonBlockedName = !isTransitWithSupportedDest && (commonBlockedTextRe.test(nm) || hasCode(nm, commonBlockedCodes));
+          const isCommonBlockedName = !isTransitWithSupportedDest && (commonBlockedTextRe.test(nmClean) || hasCode(nmClean, commonBlockedCodes));
           const isVeName = !isTransitWithSupportedDest && (veTextRe.test(nm) || hasCode(nm, veCodes));
 
           const explicitGlobalYes = globalYesAiRe.test(nm);
@@ -1738,36 +1782,55 @@
           } else {
             geminiNormal.push(nm);
           }
-
-          const generalBlocked =
-            gptNoRe.test(nm) ||
-            geminiNoRe.test(nm) ||
-            ((isCommonBlockedName || isVeName) && !explicitGlobalYes) ||
-            (!hasSupportedRegionName && !explicitGlobalYes && gptBlockedCC.has(cc));
-
-          if (!generalBlocked) {
-            if (explicitGlobalYes || hasSupportedRegionName || supportedCC.has(cc)) {
-              generalAiPriority.push(nm);
-            } else {
-              generalAiNormal.push(nm);
-            }
-          }
         }
 
-        const chatgptSupported = [...gptPriority, ...gptNormal];
-        const geminiSupported = [...geminiPriority, ...geminiNormal];
-        const generalAiSupported = [...generalAiPriority, ...generalAiNormal];
-
         return {
-          chatgptSupported,
+          chatgptSupported: [...gptPriority, ...gptNormal],
           gptRejected,
-          geminiSupported,
+          geminiSupported: [...geminiPriority, ...geminiNormal],
           geminiRejected,
-          generalAiSupported: generalAiSupported.length
-            ? generalAiSupported
-            : Array.from(new Set([...chatgptSupported, ...geminiSupported])),
           geoCheckedCount
         };
+      }
+
+      async function fetchSubscriptionText(workerBase, targetUrl, idx) {
+        const proxyUrl = buildWorkerProxyUrl(workerBase, targetUrl);
+        let res;
+        let lastErrMsg = '';
+        try {
+          res = await fetchWithTimeout(proxyUrl, { method: 'GET' }, 15000);
+        } catch (err) {
+          lastErrMsg = err && err.name === 'AbortError' ? '请求超时' : (err.message || '网络异常');
+          res = null;
+        }
+
+        // 若 Worker 不可用，尝试直接请求一次作为兜底（目标支持 CORS 时可用）
+        if (!res || !res.ok) {
+          try {
+            const directRes = await fetchWithTimeout(targetUrl, { method: 'GET' }, 8000);
+            if (directRes && directRes.ok) res = directRes;
+          } catch (_) {}
+        }
+
+        if (!res) {
+          return { ok: false, error: `订阅 ${idx + 1} 抓取失败（${lastErrMsg || '网络异常'}）`, proxies: [] };
+        }
+        if (!res.ok) {
+          return { ok: false, error: `订阅 ${idx + 1} 返回 HTTP ${res.status}`, proxies: [] };
+        }
+
+        const bodyText = await res.text();
+        if (!bodyText || !bodyText.trim()) {
+          return { ok: false, error: `订阅 ${idx + 1} 返回内容为空`, proxies: [] };
+        }
+        if (/^\s*<!doctype\s+html|^\s*<html/i.test(bodyText)) {
+          return { ok: false, error: `订阅 ${idx + 1} 返回了网页而非订阅数据`, proxies: [] };
+        }
+        const parsedFromSub = parseTextToProxies(bodyText);
+        if (!parsedFromSub.length) {
+          return { ok: false, error: `订阅 ${idx + 1} 未解析出有效节点`, proxies: [] };
+        }
+        return { ok: true, error: '', proxies: parsedFromSub };
       }
 
       window.convertAndPush = async function () {
@@ -1818,35 +1881,16 @@
           let fetchedOkCount = 0;
 
           if (subUrls.length) {
-            for (let idx = 0; idx < subUrls.length; idx++) {
-              const targetUrl = subUrls[idx];
-              setStatus(`正在通过 Worker 代理抓取第 ${idx + 1}/${subUrls.length} 个订阅...`);
-              try {
-                const proxyUrl = buildWorkerProxyUrl(workerBase, targetUrl);
-                const res = await fetchWithTimeout(proxyUrl, { method: 'GET' }, 15000);
-                if (!res.ok) {
-                  fetchErrors.push(`订阅 ${idx + 1} 返回 HTTP ${res.status}`);
-                  continue;
-                }
-                const bodyText = await res.text();
-                if (!bodyText || !bodyText.trim()) {
-                  fetchErrors.push(`订阅 ${idx + 1} 返回内容为空`);
-                  continue;
-                }
-                if (/^\s*<!doctype\s+html|^\s*<html/i.test(bodyText)) {
-                  fetchErrors.push(`订阅 ${idx + 1} 返回了网页而非订阅数据`);
-                  continue;
-                }
-                const parsedFromSub = parseTextToProxies(bodyText);
-                if (!parsedFromSub.length) {
-                  fetchErrors.push(`订阅 ${idx + 1} 未解析出有效节点`);
-                  continue;
-                }
+            setStatus(`正在并发抓取 ${subUrls.length} 个订阅...`);
+            const results = await Promise.all(
+              subUrls.map((targetUrl, idx) => fetchSubscriptionText(workerBase, targetUrl, idx))
+            );
+            for (const r of results) {
+              if (r.ok) {
                 fetchedOkCount++;
-                rawProxies.push(...parsedFromSub);
-              } catch (err) {
-                const reason = err && err.name === 'AbortError' ? '请求超时' : (err.message || '网络异常');
-                fetchErrors.push(`订阅 ${idx + 1} 抓取失败（${reason}）`);
+                rawProxies.push(...r.proxies);
+              } else if (r.error) {
+                fetchErrors.push(r.error);
               }
             }
           }
@@ -1900,7 +1944,6 @@
             gptRejected,
             geminiSupported,
             geminiRejected,
-            generalAiSupported,
             geoCheckedCount
           } = await classifyAiNodes(proxies);
 
@@ -1923,17 +1966,12 @@
             {
               name: '🤖 ChatGPT',
               type: 'select',
-              proxies: chatgptSupported.length ? chatgptSupported : ['REJECT']
+              proxies: ['🚀 手动选择', '♻️ 自动选择', ...(chatgptSupported.length ? chatgptSupported : ['REJECT'])]
             },
             {
               name: '✨ Gemini',
               type: 'select',
-              proxies: geminiSupported.length ? geminiSupported : ['REJECT']
-            },
-            {
-              name: '🤖 AI服务',
-              type: 'select',
-              proxies: generalAiSupported.length ? generalAiSupported : ['REJECT']
+              proxies: ['🚀 手动选择', '♻️ 自动选择', ...(geminiSupported.length ? geminiSupported : ['REJECT'])]
             },
             {
               name: '✈️ Telegram',
@@ -1976,6 +2014,26 @@
               proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT', ...functionalNames]
             },
             {
+              name: '🎬 国际流媒体',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT', ...functionalNames]
+            },
+            {
+              name: '🔍 Google',
+              type: 'select',
+              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT', ...functionalNames]
+            },
+            {
+              name: 'Ⓜ️ 微软服务',
+              type: 'select',
+              proxies: ['DIRECT', '🚀 手动选择', '♻️ 自动选择', ...functionalNames]
+            },
+            {
+              name: '🍎 苹果服务',
+              type: 'select',
+              proxies: ['DIRECT', '🚀 手动选择', '♻️ 自动选择', ...functionalNames]
+            },
+            {
               name: '⚖️ 负载均衡',
               type: 'load-balance',
               url: testUrl,
@@ -1991,7 +2049,7 @@
             {
               name: '🐟 漏网之鱼',
               type: 'select',
-              proxies: ['🚀 手动选择', '♻️ 自动选择', 'DIRECT']
+              proxies: ['🚀 手动选择', '♻️ 自动选择', '⚖️ 负载均衡', 'DIRECT']
             }
           ];
 
@@ -2015,6 +2073,8 @@
                 '*.lan',
                 '*.local',
                 '*.arpa',
+                'WORKGROUP',
+                '*.m2m',
                 'time.*.com',
                 'time.*.gov',
                 'time.*.edu.cn',
@@ -2027,12 +2087,15 @@
                 'localhost.sec.qq.com',
                 '+.srv.nintendo.net',
                 '+.stun.playstation.net',
+                '+.stun.*.*',
+                '+.stun.*.*.*',
                 'xbox.*.microsoft.com',
                 '+.xboxlive.com',
                 'msftconnecttest.com',
                 'msftncsi.com',
                 '*.msftconnecttest.com',
                 '*.msftncsi.com',
+                'dns.msftncsi.com',
                 '+.market.xiaomi.com',
                 'connectivitycheck.gstatic.com',
                 'detectportal.firefox.com'
@@ -2065,7 +2128,10 @@
             'proxy-groups': proxyGroups,
             rules: [
               'GEOIP,LAN,🎯 全球直连,no-resolve',
+              'DOMAIN-SUFFIX,google.cn,🎯 全球直连',
+              'DOMAIN-SUFFIX,googleapis.cn,🎯 全球直连',
 
+              // 🤖 ChatGPT 及同类 AI 工具（已合并原 AI服务 规则）
               'DOMAIN-SUFFIX,openai.com,🤖 ChatGPT',
               'DOMAIN-SUFFIX,chatgpt.com,🤖 ChatGPT',
               'DOMAIN-SUFFIX,oaistatic.com,🤖 ChatGPT',
@@ -2073,14 +2139,36 @@
               'DOMAIN-SUFFIX,auth0.com,🤖 ChatGPT',
               'DOMAIN-SUFFIX,sora.com,🤖 ChatGPT',
               'DOMAIN-SUFFIX,livekit.cloud,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,ai.com,🤖 ChatGPT',
               'DOMAIN-KEYWORD,openai,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,anthropic.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,claude.ai,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,claude.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,clau.de,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,perplexity.ai,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,pplx.ai,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,x.ai,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,grok.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,copilot.microsoft.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,midjourney.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,poe.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,huggingface.co,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,hf.co,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,cursor.com,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,cursor.sh,🤖 ChatGPT',
+              'DOMAIN-SUFFIX,cursorapi.com,🤖 ChatGPT',
 
+              // ✨ Gemini（置于 Google 常规规则前）
               'DOMAIN-SUFFIX,gemini.google.com,✨ Gemini',
+              'DOMAIN-SUFFIX,gemini.google,✨ Gemini',
               'DOMAIN-SUFFIX,bard.google.com,✨ Gemini',
               'DOMAIN-SUFFIX,aistudio.google.com,✨ Gemini',
+              'DOMAIN-SUFFIX,aistudio.googleapis.com,✨ Gemini',
               'DOMAIN-SUFFIX,makersuite.google.com,✨ Gemini',
               'DOMAIN-SUFFIX,notebooklm.google.com,✨ Gemini',
               'DOMAIN-SUFFIX,notebooklm.google,✨ Gemini',
+              'DOMAIN-SUFFIX,ai.google.dev,✨ Gemini',
+              'DOMAIN-SUFFIX,labs.google,✨ Gemini',
               'DOMAIN-SUFFIX,generativelanguage.googleapis.com,✨ Gemini',
               'DOMAIN-SUFFIX,alkalimakersuite-pa.clients6.google.com,✨ Gemini',
               'DOMAIN-SUFFIX,robinfrontend-pa.googleapis.com,✨ Gemini',
@@ -2091,21 +2179,7 @@
               'DOMAIN-SUFFIX,deepmind.google,✨ Gemini',
               'DOMAIN-KEYWORD,generativelanguage,✨ Gemini',
 
-              'DOMAIN-SUFFIX,anthropic.com,🤖 AI服务',
-              'DOMAIN-SUFFIX,claude.ai,🤖 AI服务',
-              'DOMAIN-SUFFIX,claude.com,🤖 AI服务',
-              'DOMAIN-SUFFIX,perplexity.ai,🤖 AI服务',
-              'DOMAIN-SUFFIX,pplx.ai,🤖 AI服务',
-              'DOMAIN-SUFFIX,x.ai,🤖 AI服务',
-              'DOMAIN-SUFFIX,grok.com,🤖 AI服务',
-              'DOMAIN-SUFFIX,copilot.microsoft.com,🤖 AI服务',
-              'DOMAIN-SUFFIX,midjourney.com,🤖 AI服务',
-              'DOMAIN-SUFFIX,poe.com,🤖 AI服务',
-              'DOMAIN-SUFFIX,huggingface.co,🤖 AI服务',
-              'DOMAIN-SUFFIX,cursor.com,🤖 AI服务',
-              'DOMAIN-SUFFIX,cursor.sh,🤖 AI服务',
-              'DOMAIN-SUFFIX,cursorapi.com,🤖 AI服务',
-
+              // ✈️ Telegram
               'DOMAIN-SUFFIX,t.me,✈️ Telegram',
               'DOMAIN-SUFFIX,tdesktop.com,✈️ Telegram',
               'DOMAIN-SUFFIX,telegra.ph,✈️ Telegram',
@@ -2124,13 +2198,24 @@
               'IP-CIDR,149.154.160.0/20,✈️ Telegram,no-resolve',
               'IP-CIDR,185.76.151.0/24,✈️ Telegram,no-resolve',
 
+              // 💬 即时通讯
               'DOMAIN-SUFFIX,whatsapp.com,💬 即时通讯',
               'DOMAIN-SUFFIX,whatsapp.net,💬 即时通讯',
+              'DOMAIN-SUFFIX,whatsapp.biz,💬 即时通讯',
+              'DOMAIN-SUFFIX,wa.me,💬 即时通讯',
               'DOMAIN-SUFFIX,discord.com,💬 即时通讯',
               'DOMAIN-SUFFIX,discordapp.com,💬 即时通讯',
               'DOMAIN-SUFFIX,discord.gg,💬 即时通讯',
+              'DOMAIN-SUFFIX,discordcdn.com,💬 即时通讯',
+              'DOMAIN-SUFFIX,discord.media,💬 即时通讯',
               'DOMAIN-SUFFIX,line.me,💬 即时通讯',
+              'DOMAIN-SUFFIX,line-apps.com,💬 即时通讯',
+              'DOMAIN-SUFFIX,line-scdn.net,💬 即时通讯',
+              'DOMAIN-SUFFIX,signal.org,💬 即时通讯',
+              'DOMAIN-SUFFIX,slack.com,💬 即时通讯',
+              'DOMAIN-SUFFIX,slack-edge.com,💬 即时通讯',
 
+              // ⬇️ FluxDown
               'DOMAIN-SUFFIX,fluxdown.com,⬇️ FluxDown',
               'DOMAIN-SUFFIX,zerx.dev,⬇️ FluxDown',
               'DOMAIN-KEYWORD,fluxdown,⬇️ FluxDown',
@@ -2140,6 +2225,7 @@
               'PROCESS-NAME,com.zerx.fluxdown,⬇️ FluxDown',
               'PROCESS-NAME,dev.zerx.fluxdown,⬇️ FluxDown',
 
+              // 📷 Google Photos（置于 Google 常规规则前）
               'DOMAIN-SUFFIX,photos.google.com,📷 Google Photos',
               'DOMAIN-SUFFIX,photos.googleapis.com,📷 Google Photos',
               'DOMAIN-SUFFIX,photoslibrary.googleapis.com,📷 Google Photos',
@@ -2148,22 +2234,35 @@
               'DOMAIN-SUFFIX,photos-pa.clients6.google.com,📷 Google Photos',
               'PROCESS-NAME,com.google.android.apps.photos,📷 Google Photos',
 
+              // 🚀 GitHub
               'DOMAIN-SUFFIX,github.com,🚀 GitHub',
               'DOMAIN-SUFFIX,githubusercontent.com,🚀 GitHub',
               'DOMAIN-SUFFIX,githubassets.com,🚀 GitHub',
               'DOMAIN-SUFFIX,github.io,🚀 GitHub',
+              'DOMAIN-SUFFIX,ghcr.io,🚀 GitHub',
               'DOMAIN-KEYWORD,github,🚀 GitHub',
 
+              // 🌐 社交媒体
               'DOMAIN-SUFFIX,x.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,twitter.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,twimg.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,t.co,🌐 社交媒体',
               'DOMAIN-SUFFIX,instagram.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,cdninstagram.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,threads.net,🌐 社交媒体',
+              'DOMAIN-SUFFIX,threads.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,facebook.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,fb.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,fbcdn.net,🌐 社交媒体',
+              'DOMAIN-SUFFIX,messenger.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,reddit.com,🌐 社交媒体',
               'DOMAIN-SUFFIX,redd.it,🌐 社交媒体',
+              'DOMAIN-SUFFIX,redditmedia.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,redditstatic.com,🌐 社交媒体',
+              'DOMAIN-SUFFIX,bsky.app,🌐 社交媒体',
+              'DOMAIN-SUFFIX,bsky.social,🌐 社交媒体',
 
+              // 🎵 TikTok
               'DOMAIN-SUFFIX,tiktok.com,🎵 TikTok',
               'DOMAIN-SUFFIX,tiktokv.com,🎵 TikTok',
               'DOMAIN-SUFFIX,tiktokcdn.com,🎵 TikTok',
@@ -2172,17 +2271,71 @@
               'DOMAIN-SUFFIX,muscdn.com,🎵 TikTok',
               'DOMAIN-KEYWORD,tiktok,🎵 TikTok',
 
+              // 📹 YouTube（置于 Google 常规规则前）
               'DOMAIN-SUFFIX,youtube.com,📹 YouTube',
               'DOMAIN-SUFFIX,youtu.be,📹 YouTube',
               'DOMAIN-SUFFIX,ytimg.com,📹 YouTube',
               'DOMAIN-SUFFIX,googlevideo.com,📹 YouTube',
-              'DOMAIN-SUFFIX,yt3.ggpht.com,📹 YouTube',
+              'DOMAIN-SUFFIX,youtubei.googleapis.com,📹 YouTube',
+              'DOMAIN-SUFFIX,youtube-nocookie.com,📹 YouTube',
+              'DOMAIN-SUFFIX,ggpht.com,📹 YouTube',
               'DOMAIN-KEYWORD,youtube,📹 YouTube',
 
-              'DOMAIN-SUFFIX,google.com,🚀 手动选择',
-              'DOMAIN-SUFFIX,googleapis.com,🚀 手动选择',
-              'DOMAIN-SUFFIX,gstatic.com,🚀 手动选择',
-              'DOMAIN-SUFFIX,gmail.com,🚀 手动选择',
+              // 🎬 国际流媒体
+              'DOMAIN-SUFFIX,netflix.com,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,netflix.net,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,nflxvideo.net,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,nflximg.net,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,nflxext.com,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,disneyplus.com,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,disney-plus.net,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,bamgrid.com,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,spotify.com,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,scdn.co,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,max.com,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,hbomax.com,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,primevideo.com,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,twitch.tv,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,ttvnw.net,🎬 国际流媒体',
+              'DOMAIN-SUFFIX,hulu.com,🎬 国际流媒体',
+
+              // 🔍 Google 常规服务
+              'DOMAIN-SUFFIX,google.com,🔍 Google',
+              'DOMAIN-SUFFIX,google.com.hk,🔍 Google',
+              'DOMAIN-SUFFIX,google.com.tw,🔍 Google',
+              'DOMAIN-SUFFIX,google.co.jp,🔍 Google',
+              'DOMAIN-SUFFIX,googleapis.com,🔍 Google',
+              'DOMAIN-SUFFIX,gstatic.com,🔍 Google',
+              'DOMAIN-SUFFIX,googleusercontent.com,🔍 Google',
+              'DOMAIN-SUFFIX,gmail.com,🔍 Google',
+              'DOMAIN-SUFFIX,googledrive.com,🔍 Google',
+              'DOMAIN-SUFFIX,recaptcha.net,🔍 Google',
+              'DOMAIN-SUFFIX,android.com,🔍 Google',
+              'DOMAIN-SUFFIX,withgoogle.com,🔍 Google',
+
+              // Ⓜ️ 微软服务
+              'DOMAIN-SUFFIX,microsoft.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,live.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,onedrive.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,outlook.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,office.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,office365.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,sharepoint.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,bing.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,msn.com,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,aka.ms,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,windows.net,Ⓜ️ 微软服务',
+              'DOMAIN-SUFFIX,azure.com,Ⓜ️ 微软服务',
+
+              // 🍎 苹果服务
+              'DOMAIN-SUFFIX,apple.com,🍎 苹果服务',
+              'DOMAIN-SUFFIX,icloud.com,🍎 苹果服务',
+              'DOMAIN-SUFFIX,icloud-content.com,🍎 苹果服务',
+              'DOMAIN-SUFFIX,mzstatic.com,🍎 苹果服务',
+              'DOMAIN-SUFFIX,itunes.com,🍎 苹果服务',
+              'DOMAIN-SUFFIX,me.com,🍎 苹果服务',
+              'DOMAIN-SUFFIX,cdn-apple.com,🍎 苹果服务',
+              'DOMAIN-SUFFIX,aaplimg.com,🍎 苹果服务',
 
               'DOMAIN-SUFFIX,cn,🎯 全球直连',
               'GEOIP,CN,🎯 全球直连',
@@ -2229,14 +2382,14 @@
 
             aiSummaryEl.style.display = 'block';
             const gptText = chatgptSupported.length
-              ? `🤖 ChatGPT 组：已收录 ${chatgptSupported.length} 个支持节点${gptRejected.length ? `（已排除 ${gptRejected.length} 个：${gptRejected.join('、')}）` : ''}`
-              : `🤖 ChatGPT 组：无支持节点（已设为 REJECT，原 ${gptRejected.length} 个不支持节点均未收录）`;
+              ? `🤖 ChatGPT 组：已补齐 手动/自动选择 + 收录 ${chatgptSupported.length} 个支持节点${gptRejected.length ? `（未列入 ${gptRejected.length} 个不支持节点：${gptRejected.join('、')}）` : ''}`
+              : `🤖 ChatGPT 组：已补齐 手动/自动选择 + REJECT（原 ${gptRejected.length} 个节点被判定为不支持）`;
             const geminiText = geminiSupported.length
-              ? `✨ Gemini 组：已收录 ${geminiSupported.length} 个支持节点${geminiRejected.length ? `（已排除 ${geminiRejected.length} 个：${geminiRejected.join('、')}）` : ''}`
-              : `✨ Gemini 组：无支持节点（已设为 REJECT，原 ${geminiRejected.length} 个不支持节点均未收录）`;
+              ? `✨ Gemini 组：已补齐 手动/自动选择 + 收录 ${geminiSupported.length} 个支持节点${geminiRejected.length ? `（未列入 ${geminiRejected.length} 个不支持节点：${geminiRejected.join('、')}）` : ''}`
+              : `✨ Gemini 组：已补齐 手动/自动选择 + REJECT（原 ${geminiRejected.length} 个节点被判定为不支持）`;
             const geoNote = geoCheckedCount ? `\n🌐 其中 ${geoCheckedCount} 个无地区名称节点已通过服务器 IP 归属地自动判定。` : '';
             const warnNote = fetchErrors.length ? `\n⚠️ 部分订阅抓取异常：${fetchErrors.join('；')}` : '';
-            aiSummaryEl.textContent = `${gptText}\n${geminiText}${geoNote}${warnNote}\n💡 若刚更新完立刻在 FlClash 测试，请点右侧「复制即时链接（0秒生效）」导入，避免命中 GitHub 5 分钟缓存。`;
+            aiSummaryEl.textContent = `${gptText}\n${geminiText}${geoNote}${warnNote}\n💡 注意：若「🚀 手动选择 / ♻️ 自动选择」当前命中香港节点，请在 FlClash 中为 ChatGPT / Gemini 点选下方筛选出的支持节点。\n💡 若刚更新完立刻测试，请点右侧「复制即时链接（0秒生效）」导入，避免命中 GitHub 5 分钟缓存。`;
 
             urlEl.textContent = `永久订阅：${currentRawUrl}`;
             copyBtnRow.style.display = 'flex';
