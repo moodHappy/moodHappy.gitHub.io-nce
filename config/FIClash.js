@@ -4,19 +4,24 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Minimal & Hardened Override v2.5
+  // FlClash / Mihomo Minimal & Hardened Override v2.6
   //
   // Group Order:
   //   1. 节点选择
   //   2. 自动选择
   //   3. TikTok
-  //   4. Gemini
-  //   5. YouTube
-  //   6. ChatGPT
-  //   7. Telegram
-  //   8. FluxDown
-  //   9. Google Photos
-  //  10. 国内直连
+  //   4. Twitter
+  //   5. Gemini
+  //   6. YouTube
+  //   7. ChatGPT
+  //   8. Telegram
+  //   9. FluxDown
+  //  10. Instagram
+  //  11. Google Photos
+  //  12. 国内直连
+  //
+  // DNS Anti-Leak:
+  //   respect-rules: true + foreign IP-DoH default + domestic IP-DoH for CN/direct/nodes
   //
   // Icons:
   //   100% self-contained inline SVG Data URIs (no external icon CDN)
@@ -66,21 +71,39 @@ const main = (config) => {
 
 
   // ================================================================
-  // 3. DNS (Hardened against LAN exposure & DNS leak)
+  // 3. DNS (Strong Anti-Leak Architecture)
   // ================================================================
+
+  // Pure-IP domestic DoH (no plaintext UDP bootstrap needed)
+  const domesticNameservers = [
+    "https://223.5.5.5/dns-query",   // AliDNS DoH
+    "https://1.12.12.12/dns-query"   // DNSPod DoH
+  ];
+
+  // Pure-IP foreign DoH (routed via proxy under respect-rules: true)
+  const foreignNameservers = [
+    "https://1.1.1.1/dns-query",     // Cloudflare DoH
+    "https://8.8.4.4/dns-query",     // Google DoH
+    "https://208.67.222.222/dns-query" // OpenDNS DoH
+  ];
 
   config["dns"] = {
 
     "enable": true,
 
-    // If port 53 conflicts on Linux/macOS, change to "127.0.0.1:1053"
+    // Bind strictly to loopback (if port 53 conflicts on Linux/macOS, change to "127.0.0.1:1053")
     "listen": "127.0.0.1:53",
-
-    "prefer-h3": false,
 
     "ipv6": false,
 
-    "respect-rules": false,
+    "prefer-h3": false,
+
+    // DNS queries follow routing rules so foreign DoH goes through proxy
+    "respect-rules": true,
+
+    "use-system-hosts": false,
+
+    "cache-algorithm": "arc",
 
     "enhanced-mode": "fake-ip",
 
@@ -91,6 +114,8 @@ const main = (config) => {
       "+.local",
       "+.localhost",
       "+.home.arpa",
+      "+.in-addr.arpa",
+      "+.ip6.arpa",
 
       "time.*.com",
       "time.*.gov",
@@ -103,8 +128,12 @@ const main = (config) => {
 
       "connectivitycheck.gstatic.com",
       "connectivitycheck.android.com",
-      "www.msftconnecttest.com",
-      "www.msftncsi.com"
+      "+.msftconnecttest.com",
+      "+.msftncsi.com",
+
+      "localhost.ptlogin2.qq.com",
+      "localhost.sec.qq.com",
+      "localhost.work.weixin.qq.com"
     ],
 
     "default-nameserver": [
@@ -112,59 +141,17 @@ const main = (config) => {
       "119.29.29.29"
     ],
 
-    "nameserver": [
-      "https://223.5.5.5/dns-query",
-      "https://1.12.12.12/dns-query"
-    ],
+    // Default to foreign DoH via proxy so unknown domains never leak to ISP DNS
+    "nameserver": [...foreignNameservers],
+
+    // Resolve proxy node hostnames & direct outbounds via domestic DoH
+    "proxy-server-nameserver": [...domesticNameservers],
+
+    "direct-nameserver": [...domesticNameservers],
 
     "nameserver-policy": {
-
-      "time.*.com,time.*.gov,pool.ntp.org,captive.apple.com,www.msftconnecttest.com,www.msftncsi.com": [
-        "https://223.5.5.5/dns-query",
-        "https://1.12.12.12/dns-query"
-      ],
-
-      "geosite:cn,private": [
-        "https://223.5.5.5/dns-query",
-        "https://1.12.12.12/dns-query"
-      ],
-
-      "geolocation-!cn": [
-        "https://1.1.1.1/dns-query#自动选择",
-        "https://8.8.8.8/dns-query#自动选择"
-      ]
-
-    },
-
-    "proxy-server-nameserver": [
-      "https://223.5.5.5/dns-query",
-      "https://1.12.12.12/dns-query"
-    ],
-
-    "direct-nameserver": [
-      "https://223.5.5.5/dns-query",
-      "https://1.12.12.12/dns-query"
-    ],
-
-    "fallback": [
-      "https://1.1.1.1/dns-query#自动选择",
-      "https://8.8.8.8/dns-query#自动选择"
-    ],
-
-    "fallback-filter": {
-      "geoip": true,
-      "geoip-code": "CN",
-      "geosite": ["gfw"],
-      "domain": [
-        "+.google.com",
-        "+.googleapis.com",
-        "+.googlevideo.com",
-        "+.youtube.com",
-        "+.openai.com",
-        "+.chatgpt.com",
-        "+.tiktokv.com",
-        "+.telegram.org"
-      ]
+      "time.*.com,time.*.gov,pool.ntp.org,captive.apple.com,+.msftconnecttest.com,+.msftncsi.com,localhost.ptlogin2.qq.com,localhost.sec.qq.com,localhost.work.weixin.qq.com": domesticNameservers,
+      "geosite:private,cn": domesticNameservers
     }
 
   };
@@ -322,6 +309,13 @@ const main = (config) => {
       '<path d="M37 14v23a8.5 8.5 0 1 1-6-8.1v5.8a3.2 3.2 0 1 0 2 3V14h4c.7 4.7 4.3 8.3 9 9v4.5c-3.5 0-6.7-1.2-9-3.3z" fill="#fff"/>'
     ),
 
+    "Twitter": makeSvgUri(
+      '<rect x="1" y="1" width="62" height="62" rx="13" fill="#0F1419" stroke="#2F3336" stroke-width="2"/>' +
+      '<path d="M45 16L19 48" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>' +
+      '<polygon points="17,16 26,16 47,48 38,48" fill="#fff"/>' +
+      '<polygon points="21.5,19 25.5,19 42.5,45 38.5,45" fill="#0F1419"/>'
+    ),
+
     "Gemini": makeSvgUri(
       '<defs><linearGradient id="gm" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1A73E8"/><stop offset="55%" stop-color="#6B4CE6"/><stop offset="100%" stop-color="#A142F4"/></linearGradient></defs>' +
       '<rect width="64" height="64" rx="14" fill="url(#gm)"/>' +
@@ -351,6 +345,14 @@ const main = (config) => {
       '<defs><linearGradient id="fd" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#2563EB"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs>' +
       '<rect width="64" height="64" rx="14" fill="url(#fd)"/>' +
       '<path d="M32 14v23m0 0l-10-10m10 10l10-10M17 47h30" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
+    ),
+
+    "Instagram": makeSvgUri(
+      '<defs><linearGradient id="ig" x1="0" y1="1" x2="1" y2="0"><stop offset="0%" stop-color="#F58529"/><stop offset="45%" stop-color="#DD2A7B"/><stop offset="75%" stop-color="#8134AF"/><stop offset="100%" stop-color="#515BD4"/></linearGradient></defs>' +
+      '<rect width="64" height="64" rx="14" fill="url(#ig)"/>' +
+      '<rect x="15" y="15" width="34" height="34" rx="9.5" fill="none" stroke="#fff" stroke-width="4"/>' +
+      '<circle cx="32" cy="32" r="7.5" fill="none" stroke="#fff" stroke-width="4"/>' +
+      '<circle cx="42" cy="22" r="2.5" fill="#fff"/>'
     ),
 
     "Google Photos": makeSvgUri(
@@ -422,11 +424,13 @@ const main = (config) => {
   const managedGroups = {
     "国内直连": true,
     "TikTok": true,
+    "Twitter": true,
     "Gemini": true,
     "YouTube": true,
     "ChatGPT": true,
     "Telegram": true,
     "FluxDown": true,
+    "Instagram": true,
     "Google Photos": true
   };
 
@@ -656,10 +660,12 @@ const main = (config) => {
 
   config["rule-providers"] = {
     "TikTok": createDomainProvider("tiktok.mrs"),
+    "Twitter": createDomainProvider("twitter.mrs"),
     "Gemini": createDomainProvider("google-gemini.mrs"),
     "YouTube": createDomainProvider("youtube.mrs"),
     "ChatGPT": createDomainProvider("openai.mrs"),
     "Telegram": createDomainProvider("telegram.mrs"),
+    "Instagram": createDomainProvider("instagram.mrs"),
     "TelegramIP": createIpProvider("telegram.mrs")
   };
 
@@ -695,11 +701,13 @@ const main = (config) => {
 
   const businessGroups = [
     createBusinessGroup("TikTok"),
+    createBusinessGroup("Twitter"),
     createBusinessGroup("Gemini"),
     createBusinessGroup("YouTube"),
     createBusinessGroup("ChatGPT"),
     createBusinessGroup("Telegram"),
     createBusinessGroup("FluxDown"),
+    createBusinessGroup("Instagram"),
     createBusinessGroup("Google Photos")
   ];
 
@@ -744,26 +752,32 @@ const main = (config) => {
     "RULE-SET,TikTok,TikTok",
 
     // --------------------------------------------------------------
-    // 4. Gemini
+    // 4. Twitter (X)
+    // --------------------------------------------------------------
+    "PROCESS-NAME,com.twitter.android,Twitter",
+    "RULE-SET,Twitter,Twitter",
+
+    // --------------------------------------------------------------
+    // 5. Gemini
     // --------------------------------------------------------------
     "PROCESS-NAME,com.google.android.apps.bard,Gemini",
     "RULE-SET,Gemini,Gemini",
 
     // --------------------------------------------------------------
-    // 5. YouTube
+    // 6. YouTube
     // --------------------------------------------------------------
     "PROCESS-NAME,com.google.android.youtube,YouTube",
     "PROCESS-NAME,com.google.android.apps.youtube.music,YouTube",
     "RULE-SET,YouTube,YouTube",
 
     // --------------------------------------------------------------
-    // 6. ChatGPT
+    // 7. ChatGPT
     // --------------------------------------------------------------
     "PROCESS-NAME,com.openai.chatgpt,ChatGPT",
     "RULE-SET,ChatGPT,ChatGPT",
 
     // --------------------------------------------------------------
-    // 7. Telegram
+    // 8. Telegram
     // --------------------------------------------------------------
     "PROCESS-NAME,org.telegram.messenger,Telegram",
     "PROCESS-NAME,org.telegram.messenger.web,Telegram",
@@ -771,7 +785,13 @@ const main = (config) => {
     "RULE-SET,Telegram,Telegram",
 
     // --------------------------------------------------------------
-    // 8. Google Photos
+    // 9. Instagram
+    // --------------------------------------------------------------
+    "PROCESS-NAME,com.instagram.android,Instagram",
+    "RULE-SET,Instagram,Instagram",
+
+    // --------------------------------------------------------------
+    // 10. Google Photos
     // --------------------------------------------------------------
     "PROCESS-NAME,com.google.android.apps.photos,Google Photos",
     "DOMAIN-SUFFIX,photos.google.com,Google Photos",
@@ -784,7 +804,7 @@ const main = (config) => {
     "DOMAIN-SUFFIX,photospicker.googleapis.com,Google Photos",
 
     // --------------------------------------------------------------
-    // 9. Essential Domestic & Private Rules
+    // 11. Essential Domestic & Private Rules
     // --------------------------------------------------------------
     "GEOSITE,private,国内直连",
     "GEOSITE,cn,国内直连",
@@ -793,7 +813,7 @@ const main = (config) => {
     "GEOIP,cn,国内直连,no-resolve",
 
     // --------------------------------------------------------------
-    // 10. Final Fallback
+    // 12. Final Fallback
     // --------------------------------------------------------------
     "MATCH,自动选择"
 
