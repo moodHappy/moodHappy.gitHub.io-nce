@@ -2,180 +2,434 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>私密 Gist 订阅转换（FlClash）</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <title>FlClash 订阅转换</title>
   <style>
     :root {
-      --bg: #F5F0E1;
-      --card: #FDFBF7;
-      --text: #222222;
-      --sub: #666666;
-      --border: #DCD6C8;
-      --accent: #2B5B84;
-      --accent-alt: #5C6BC0;
-      --ok: #2E7D32;
-      --err: #C62828;
-      --tag-bg: #EAE4D3;
+      color-scheme: light;
+      --bg: #F6F7F9;
+      --card: #FFFFFF;
+      --surface: #F9FAFB;
+      --text: #111827;
+      --sub: #6B7280;
+      --muted: #9CA3AF;
+      --border: #E5E7EB;
+      --border-soft: #EEF0F4;
+      --accent: #2563EB;
+      --accent-soft: #EFF6FF;
+      --ok: #059669;
+      --ok-bg: #ECFDF5;
+      --err: #DC2626;
+      --err-bg: #FEF2F2;
+      --shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.03);
     }
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #121212;
-        --card: #1E1E1E;
-        --text: #E5E5E5;
-        --sub: #999999;
-        --border: #333333;
-        --accent: #4A90E2;
-        --accent-alt: #7986CB;
-        --ok: #4CAF50;
-        --err: #EF5350;
-        --tag-bg: #2A2A2A;
-      }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
       background: var(--bg);
       color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      padding: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      padding: 20px 16px calc(32px + env(safe-area-inset-bottom));
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
+
     #app-root {
-      max-width: 820px;
+      max-width: 640px;
       margin: 0 auto;
-    }
-    .row { display: flex; gap: 8px; margin-bottom: 10px; }
-    .field-wrap {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      flex: 1;
+      gap: 12px;
+    }
+
+    /* Minimal Header */
+    .header {
+      padding: 2px 4px 4px;
+    }
+    .header-title {
+      font-size: 1.22rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    /* Card */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border-soft);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: var(--shadow);
+    }
+
+    /* Credentials */
+    .cred-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .cred-bar.visible {
+      display: flex;
+    }
+    .cred-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
       min-width: 0;
+      font-size: 0.84rem;
     }
-    .field-label {
-      font-size: 0.76rem;
+    .cred-check {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--ok-bg);
+      color: var(--ok);
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .cred-summary {
       color: var(--sub);
-      padding-left: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    input[type="text"], input[type="url"], input[type="password"], textarea, button {
+    .cred-toggle-btn {
+      width: auto;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      font-weight: 500;
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--sub);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .cred-fields {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .cred-fields.spaced {
+      margin-top: 12px;
+    }
+    .cred-fields.hidden {
+      display: none;
+    }
+
+    /* Inputs */
+    input[type="text"],
+    input[type="password"],
+    textarea {
       width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 11px 13px;
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
+    }
+    input::placeholder,
+    textarea::placeholder {
+      color: var(--muted);
+    }
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    textarea:focus {
+      background: #FFFFFF;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+
+    /* Textarea Section */
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .section-title {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--sub);
+    }
+    .mini-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .btn-chip {
+      width: auto;
+      padding: 5px 11px;
+      font-size: 0.76rem;
+      font-weight: 600;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: var(--card);
-      color: var(--text);
-      padding: 10px 12px;
-      font-size: 15px;
-    }
-    textarea {
-      height: 175px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 14px;
-      margin-bottom: 8px;
-      resize: vertical;
-    }
-    .opt-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 8px;
-      margin-bottom: 10px;
-      font-size: 0.84rem;
       color: var(--sub);
-      user-select: none;
-    }
-    .opt-row input[type="checkbox"] {
-      width: 16px;
-      height: 16px;
-      margin-top: 2px;
-      flex-shrink: 0;
-      accent-color: var(--accent);
       cursor: pointer;
     }
-    .opt-row label { cursor: pointer; }
+    .btn-chip.accent {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    textarea {
+      height: 190px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    /* Switch Row */
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .switch-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .switch-title {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .switch-desc {
+      font-size: 0.75rem;
+      color: var(--sub);
+    }
+    .switch {
+      position: relative;
+      width: 44px;
+      height: 25px;
+      flex-shrink: 0;
+    }
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+    .slider {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: #D1D5DB;
+      transition: background 0.2s;
+    }
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 19px;
+      height: 19px;
+      left: 3px;
+      top: 3px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+      transition: transform 0.2s;
+    }
+    .switch input:checked + .slider {
+      background: var(--accent);
+    }
+    .switch input:checked + .slider::before {
+      transform: translateX(19px);
+    }
+
+    /* Primary Button */
     button {
       border: none;
       font-weight: 600;
       cursor: pointer;
-      transition: opacity 0.15s;
+      transition: transform 0.1s, opacity 0.15s, background-color 0.15s;
     }
-    button:active { opacity: 0.8; }
-    button:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-push { background: var(--ok); color: #fff; flex: 2; }
-    .btn-clear { background: var(--card); color: var(--text); border: 1px solid var(--border); flex: 1; }
-    .btn-row { display: none; gap: 8px; margin-top: 8px; }
-    .btn-copy { background: var(--accent); color: #fff; flex: 1; font-size: 0.85rem; }
-    .btn-instant { background: var(--accent-alt); color: #fff; flex: 1; font-size: 0.85rem; }
-    .btn-mini {
-      width: auto;
-      padding: 4px 10px;
-      font-size: 0.76rem;
+    button:active {
+      transform: scale(0.985);
+      opacity: 0.92;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn-push {
+      width: 100%;
+      padding: 14px 16px;
+      border-radius: 14px;
+      font-size: 15.5px;
+      color: #FFFFFF;
       background: var(--accent);
-      color: #fff;
-      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
     }
+
+    /* Result / Status Card (Hidden initially) */
     .status-box {
-      margin-top: 10px;
-      padding: 10px 12px;
-      border-radius: 8px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      font-size: 0.88rem;
-      word-break: break-all;
-    }
-    #msg { color: var(--ok); font-weight: 600; }
-    #msg.error { color: var(--err); }
-    #aiSummary {
-      margin-top: 6px;
-      font-size: 0.82rem;
-      color: var(--text);
-      background: var(--tag-bg);
-      padding: 6px 8px;
-      border-radius: 6px;
       display: none;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 0.85rem;
+      word-break: break-word;
+    }
+    .status-box.visible {
+      display: flex;
+    }
+
+    #msg {
+      display: none;
+      font-weight: 600;
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+    }
+    #msg.ok {
+      display: block;
+      color: var(--ok);
+      background: var(--ok-bg);
+    }
+    #msg.loading {
+      display: block;
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    #msg.error {
+      display: block;
+      color: var(--err);
+      background: var(--err-bg);
+    }
+
+    #aiSummary {
+      display: none;
+      font-size: 0.79rem;
+      line-height: 1.6;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      padding: 10px 12px;
+      border-radius: 10px;
       white-space: pre-line;
     }
+
     #urlPreview {
-      margin-top: 6px;
-      font-family: monospace;
-      font-size: 0.78rem;
+      display: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.74rem;
       color: var(--sub);
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      padding: 9px 11px;
+      border-radius: 10px;
+      word-break: break-all;
       user-select: all;
     }
-    #yamlDetails {
-      margin-top: 8px;
+
+    .btn-row {
       display: none;
-      font-size: 0.80rem;
+      gap: 8px;
+    }
+    .btn-copy,
+    .btn-instant {
+      flex: 1;
+      padding: 11px 12px;
+      border-radius: 11px;
+      font-size: 0.83rem;
+    }
+    .btn-copy {
+      background: var(--text);
+      color: #FFFFFF;
+    }
+    .btn-instant {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    #yamlDetails {
+      display: none;
+      font-size: 0.79rem;
+    }
+    #yamlDetails summary {
+      cursor: pointer;
+      color: var(--sub);
+      list-style: none;
+      user-select: none;
+    }
+    #yamlDetails summary::-webkit-details-marker {
+      display: none;
     }
     .yaml-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      padding-top: 2px;
     }
-    #yamlDetails summary {
-      cursor: pointer;
-      color: var(--sub);
-      user-select: none;
+    .btn-mini {
+      width: auto;
+      padding: 5px 11px;
+      font-size: 0.74rem;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
     }
     #yamlPreview {
-      margin-top: 6px;
+      margin-top: 8px;
       max-height: 260px;
       overflow: auto;
-      padding: 8px;
-      border-radius: 6px;
-      background: var(--tag-bg);
+      padding: 10px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.75rem;
+      font-size: 0.73rem;
+      color: var(--text);
       white-space: pre;
       word-break: normal;
     }
-    @media (max-width: 540px) {
-      .cred-row, .btn-row { flex-direction: column; }
+
+    @media (max-width: 480px) {
+      .btn-row { flex-direction: column; }
     }
   </style>
 </head>
 <body>
   <div id="app-root">
-    <div class="row cred-row">
-      <div class="field-wrap">
+    <div class="header">
+      <div class="header-title">FlClash 订阅转换</div>
+    </div>
+
+    <!-- Credentials Card -->
+    <div class="card">
+      <div id="credBar" class="cred-bar">
+        <div class="cred-bar-left">
+          <span class="cred-check">✓</span>
+          <span id="credSummary" class="cred-summary">Gist 凭据已配置</span>
+        </div>
+        <button type="button" id="credToggleBtn" class="cred-toggle-btn">修改</button>
+      </div>
+      <div id="credFields" class="cred-fields">
         <input
           id="gistId"
           type="text"
@@ -186,8 +440,6 @@
           spellcheck="false"
           placeholder="Secret Gist ID 或 Gist 网页链接"
         />
-      </div>
-      <div class="field-wrap">
         <input
           id="token"
           type="password"
@@ -195,74 +447,62 @@
           autocomplete="off"
           autocorrect="off"
           spellcheck="false"
-          placeholder="GitHub Token (gist权限)"
+          placeholder="GitHub Token（需勾选 gist 权限）"
         />
       </div>
     </div>
 
-    <div class="row">
-      <div class="field-wrap">
-        <span class="field-label">远程覆写脚本 URL（默认引入你的 FIClash.js，更新 GitHub 后重新转换即生效）</span>
-        <input
-          id="overrideUrl"
-          type="url"
-          autocapitalize="off"
-          autocomplete="off"
-          autocorrect="off"
-          spellcheck="false"
-          placeholder="https://raw.githubusercontent.com/moodHappy/moodHappy.gitHub.io-nce/refs/heads/main/config/FIClash.js"
-        />
+    <!-- Subscription Input Card -->
+    <div class="card">
+      <div class="section-head">
+        <span class="section-title">订阅链接 / 节点内容</span>
+        <div class="mini-actions">
+          <button type="button" id="pasteBtn" class="btn-chip accent">粘贴</button>
+          <button type="button" id="clearBtn" class="btn-chip">清空</button>
+        </div>
       </div>
+      <textarea
+        id="input"
+        autocapitalize="off"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+        placeholder="粘贴订阅 URL（每行一个），或直接粘贴 vless / vmess / trojan / ss / hy2 / tuic / anytls、Base64 / YAML 内容..."
+      ></textarea>
     </div>
 
-    <div class="row">
-      <div class="field-wrap">
-        <span class="field-label">CORS 代理 Worker（抓取订阅或覆写脚本兜底调用，可留默认）</span>
-        <input
-          id="workerUrl"
-          type="url"
-          autocapitalize="off"
-          autocomplete="off"
-          autocorrect="off"
-          spellcheck="false"
-          placeholder="https://rough-snow-e6d2.miyako.workers.dev/"
-        />
-      </div>
+    <!-- TLS Skip Option Card -->
+    <div class="card">
+      <label class="switch-row" for="skipCert">
+        <div class="switch-info">
+          <span class="switch-title">强制跳过 TLS 证书验证</span>
+          <span class="switch-desc">中转或优选 IP 节点报错或超时时开启</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="skipCert" />
+          <span class="slider"></span>
+        </span>
+      </label>
     </div>
 
-    <textarea
-      id="input"
-      autocapitalize="off"
-      autocomplete="off"
-      autocorrect="off"
-      spellcheck="false"
-      placeholder="粘贴一个或多个订阅链接（http(s)://... 每行一个），或直接粘贴节点链接（vless / vmess / trojan / ss / hy2 / tuic / anytls）、Base64 订阅内容..."
-    ></textarea>
+    <!-- Action Button -->
+    <button type="button" id="pushBtn" class="btn-push">转换并更新私密 Gist</button>
 
-    <div class="opt-row">
-      <input type="checkbox" id="skipCert" />
-      <label for="skipCert">强制跳过 TLS 证书验证（skip-cert-verify，中转/优选IP节点若报失败或超时可勾选）</label>
-    </div>
-
-    <div class="row">
-      <button type="button" id="clearBtn" class="btn-clear" onclick="clearInput()">清空输入</button>
-      <button type="button" id="pushBtn" class="btn-push" onclick="convertAndPush()">引入脚本转换并更新私密 Gist</button>
-    </div>
-
-    <div class="status-box">
-      <div id="msg">准备就绪</div>
+    <!-- Status & Output Card (Only shown when active or URL exists) -->
+    <div id="statusCard" class="card status-box">
+      <div id="msg"></div>
       <div id="aiSummary"></div>
       <div id="urlPreview"></div>
       <div id="copyBtnRow" class="btn-row">
-        <button type="button" id="copyBtn" class="btn-copy" onclick="copySubUrl(false)">复制永久链接（5分钟缓存）</button>
-        <button type="button" id="copyInstantBtn" class="btn-instant" onclick="copySubUrl(true)">复制即时链接（0秒生效）</button>
+        <button type="button" id="copyBtn" class="btn-copy">复制永久链接（5分钟缓存）</button>
+        <button type="button" id="copyInstantBtn" class="btn-instant">复制即时链接（0秒生效）</button>
       </div>
       <details id="yamlDetails">
         <summary>
-          <span class="yaml-head">
-            <span>查看生成的标准 YAML 配置（核对节点与规则用）</span>
-            <button type="button" id="copyYamlBtn" class="btn-mini" onclick="copyYamlContent(event)">复制 YAML</button>
-          </span>
+          <div class="yaml-head">
+            <span>查看生成的 YAML 配置 ▾</span>
+            <button type="button" id="copyYamlBtn" class="btn-mini">复制 YAML</button>
+          </div>
         </summary>
         <pre id="yamlPreview"></pre>
       </details>
@@ -273,17 +513,27 @@
     (function () {
       'use strict';
 
-      const DEFAULT_WORKER_URL = 'https://rough-snow-e6d2.miyako.workers.dev/';
-      const DEFAULT_OVERRIDE_URL =
+      // ================================================================
+      // 固定引入地址（如需更换，直接修改此处两行常量）
+      // ================================================================
+      const OVERRIDE_SCRIPT_URL =
         'https://raw.githubusercontent.com/moodHappy/moodHappy.gitHub.io-nce/refs/heads/main/config/FIClash.js';
+      const CORS_WORKER_URL =
+        'https://rough-snow-e6d2.miyako.workers.dev/';
 
       const root = document.getElementById('app-root');
+      const credBar = document.getElementById('credBar');
+      const credSummary = document.getElementById('credSummary');
+      const credToggleBtn = document.getElementById('credToggleBtn');
+      const credFields = document.getElementById('credFields');
       const gistEl = document.getElementById('gistId');
       const tokenEl = document.getElementById('token');
-      const overrideEl = document.getElementById('overrideUrl');
-      const workerEl = document.getElementById('workerUrl');
       const inputEl = document.getElementById('input');
       const skipCertEl = document.getElementById('skipCert');
+      const pasteBtn = document.getElementById('pasteBtn');
+      const clearBtn = document.getElementById('clearBtn');
+      const pushBtn = document.getElementById('pushBtn');
+      const statusCard = document.getElementById('statusCard');
       const msgEl = document.getElementById('msg');
       const aiSummaryEl = document.getElementById('aiSummary');
       const urlEl = document.getElementById('urlPreview');
@@ -293,18 +543,25 @@
       const yamlDetails = document.getElementById('yamlDetails');
       const yamlPreview = document.getElementById('yamlPreview');
       const copyYamlBtn = document.getElementById('copyYamlBtn');
-      const clearBtn = document.getElementById('clearBtn');
-      const pushBtn = document.getElementById('pushBtn');
 
       const KEY_GIST = 'sub_gist_id_v2';
       const KEY_TOKEN = 'sub_gist_token_v2';
-      const KEY_OVERRIDE = 'sub_override_url_v2';
-      const KEY_WORKER = 'sub_worker_url_v2';
       const KEY_RAW_URL = 'sub_last_raw_url_v2';
       const KEY_INSTANT_URL = 'sub_last_instant_url_v2';
       const KEY_SKIP_CERT = 'sub_skip_cert_v2';
 
       let isSubmitting = false;
+      let credsExpanded = true;
+
+      function storeGet(key) {
+        try { return localStorage.getItem(key) || ''; } catch (_) { return ''; }
+      }
+      function storeSet(key, val) {
+        try { localStorage.setItem(key, val); } catch (_) {}
+      }
+      function storeRemove(key) {
+        try { localStorage.removeItem(key); } catch (_) {}
+      }
 
       function sanitizeGistId(val) {
         if (!val) return '';
@@ -327,100 +584,110 @@
         return /^https:\/\/gist\.githubusercontent\.com\/.+/.test(String(u || '').trim());
       }
 
-      function normalizeHttpUrl(u, fallback) {
-        const s = String(u || '').trim();
-        if (!s) return fallback;
-        return /^https?:\/\//i.test(s) ? s : fallback;
-      }
-
-      function buildWorkerProxyUrl(workerBase, targetUrl) {
-        const base = normalizeHttpUrl(workerBase, DEFAULT_WORKER_URL);
-        if (/[?&]url=$/i.test(base)) {
-          return `${base}${encodeURIComponent(targetUrl)}`;
+      function buildWorkerProxyUrl(targetUrl) {
+        if (/[?&]url=$/i.test(CORS_WORKER_URL)) {
+          return `${CORS_WORKER_URL}${encodeURIComponent(targetUrl)}`;
         }
-        return `${base.replace(/\/+$/, '')}/?url=${encodeURIComponent(targetUrl)}`;
+        return `${CORS_WORKER_URL.replace(/\/+$/, '')}/?url=${encodeURIComponent(targetUrl)}`;
       }
 
-      let currentRawUrl = toLatestGistRawUrl(localStorage.getItem(KEY_RAW_URL) || '');
-      let currentInstantUrl = localStorage.getItem(KEY_INSTANT_URL) || '';
+      function updateCredUi() {
+        const g = sanitizeGistId(gistEl.value);
+        const t = tokenEl.value.trim();
+        const ready = g.length >= 16 && t.length > 0;
+
+        if (ready) {
+          credBar.classList.add('visible');
+          credSummary.textContent = `Gist: ${g.slice(0, 8)}… · Token 已保存`;
+          credFields.classList.add('spaced');
+          credFields.classList.toggle('hidden', !credsExpanded);
+          credToggleBtn.textContent = credsExpanded ? '收起' : '修改';
+        } else {
+          credsExpanded = true;
+          credBar.classList.remove('visible');
+          credFields.classList.remove('spaced', 'hidden');
+        }
+      }
+
+      let currentRawUrl = toLatestGistRawUrl(storeGet(KEY_RAW_URL));
+      let currentInstantUrl = storeGet(KEY_INSTANT_URL);
 
       if (isValidGistUrl(currentRawUrl)) {
-        localStorage.setItem(KEY_RAW_URL, currentRawUrl);
+        storeSet(KEY_RAW_URL, currentRawUrl);
       } else {
         currentRawUrl = '';
-        localStorage.removeItem(KEY_RAW_URL);
+        storeRemove(KEY_RAW_URL);
       }
       if (!isValidGistUrl(currentInstantUrl)) {
         currentInstantUrl = currentRawUrl;
-        localStorage.removeItem(KEY_INSTANT_URL);
+        storeRemove(KEY_INSTANT_URL);
       }
 
-      const savedGist = sanitizeGistId(localStorage.getItem(KEY_GIST) || '');
+      const savedGist = sanitizeGistId(storeGet(KEY_GIST));
       if (savedGist) {
         gistEl.value = savedGist;
-        localStorage.setItem(KEY_GIST, savedGist);
+        storeSet(KEY_GIST, savedGist);
       } else {
-        localStorage.removeItem(KEY_GIST);
+        storeRemove(KEY_GIST);
       }
 
-      const savedToken = (localStorage.getItem(KEY_TOKEN) || '').trim();
+      const savedToken = storeGet(KEY_TOKEN).trim();
       if (savedToken && /^[\x21-\x7E]+$/.test(savedToken)) {
         tokenEl.value = savedToken;
       } else {
-        localStorage.removeItem(KEY_TOKEN);
+        storeRemove(KEY_TOKEN);
       }
 
-      const savedOverride = (localStorage.getItem(KEY_OVERRIDE) || '').trim();
-      overrideEl.value = savedOverride && /^https?:\/\//i.test(savedOverride) ? savedOverride : DEFAULT_OVERRIDE_URL;
+      credsExpanded = !(savedGist.length >= 16 && savedToken.length > 0);
+      updateCredUi();
 
-      const savedWorker = (localStorage.getItem(KEY_WORKER) || '').trim();
-      workerEl.value = savedWorker && /^https?:\/\//i.test(savedWorker) ? savedWorker : DEFAULT_WORKER_URL;
-
-      skipCertEl.checked = localStorage.getItem(KEY_SKIP_CERT) === '1';
+      skipCertEl.checked = storeGet(KEY_SKIP_CERT) === '1';
       skipCertEl.addEventListener('change', () => {
-        localStorage.setItem(KEY_SKIP_CERT, skipCertEl.checked ? '1' : '0');
+        storeSet(KEY_SKIP_CERT, skipCertEl.checked ? '1' : '0');
       });
 
       if (currentRawUrl) {
-        urlEl.textContent = `永久订阅：${currentRawUrl}`;
+        statusCard.classList.add('visible');
+        urlEl.textContent = currentRawUrl;
+        urlEl.style.display = 'block';
         copyBtnRow.style.display = 'flex';
       }
+
+      credBar.addEventListener('click', (e) => {
+        if (e.target === credToggleBtn) return;
+        credsExpanded = !credsExpanded;
+        updateCredUi();
+      });
+      credToggleBtn.addEventListener('click', () => {
+        credsExpanded = !credsExpanded;
+        updateCredUi();
+      });
 
       gistEl.addEventListener('input', () => {
         const cleaned = sanitizeGistId(gistEl.value);
         if (gistEl.value !== cleaned) gistEl.value = cleaned;
-        if (cleaned) localStorage.setItem(KEY_GIST, cleaned);
-        else localStorage.removeItem(KEY_GIST);
+        if (cleaned) storeSet(KEY_GIST, cleaned);
+        else storeRemove(KEY_GIST);
       });
 
       tokenEl.addEventListener('input', () => {
         const t = tokenEl.value.trim();
-        if (t) localStorage.setItem(KEY_TOKEN, t);
-        else localStorage.removeItem(KEY_TOKEN);
+        if (t) storeSet(KEY_TOKEN, t);
+        else storeRemove(KEY_TOKEN);
       });
 
-      overrideEl.addEventListener('input', () => {
-        const o = overrideEl.value.trim();
-        if (o) localStorage.setItem(KEY_OVERRIDE, o);
-        else localStorage.removeItem(KEY_OVERRIDE);
-      });
-
-      workerEl.addEventListener('input', () => {
-        const w = workerEl.value.trim();
-        if (w) localStorage.setItem(KEY_WORKER, w);
-        else localStorage.removeItem(KEY_WORKER);
-      });
-
-      function setStatus(text, isError = false) {
+      function setStatus(text, state = 'ok') {
+        statusCard.classList.add('visible');
         msgEl.textContent = text;
-        msgEl.className = isError ? 'error' : '';
+        msgEl.className = state === 'error' ? 'error' : (state === 'loading' ? 'loading' : 'ok');
       }
 
       function setSubmitting(loading) {
         isSubmitting = loading;
         pushBtn.disabled = loading;
         clearBtn.disabled = loading;
-        pushBtn.textContent = loading ? '正在抓取并转换...' : '引入脚本转换并更新私密 Gist';
+        pasteBtn.disabled = loading;
+        pushBtn.textContent = loading ? '正在转换并更新...' : '转换并更新私密 Gist';
       }
 
       function formatNow() {
@@ -444,13 +711,29 @@
         }
       }
 
-      window.clearInput = function () {
+      pasteBtn.addEventListener('click', async () => {
+        if (isSubmitting) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.readText) {
+            const clip = await navigator.clipboard.readText();
+            if (clip) {
+              inputEl.value = clip.trim();
+              setStatus('✓ 已从剪贴板粘贴内容', 'ok');
+              return;
+            }
+          }
+        } catch (_) {}
+        inputEl.focus();
+        setStatus('请长按输入框手动粘贴内容', 'loading');
+      });
+
+      clearBtn.addEventListener('click', () => {
         if (isSubmitting) return;
         inputEl.value = '';
         inputEl.focus();
-      };
+      });
 
-      window.copySubUrl = async function (useInstant) {
+      async function handleCopyUrl(useInstant) {
         const targetUrl = useInstant ? (currentInstantUrl || currentRawUrl) : currentRawUrl;
         const btn = useInstant ? copyInstantBtn : copyBtn;
         if (!targetUrl) return;
@@ -460,12 +743,16 @@
           btn.textContent = '已复制 ✓';
           setTimeout(() => { btn.textContent = oldText; }, 1800);
         } catch (_) {
-          setStatus('复制失败，请手动复制上方链接', true);
+          setStatus('复制失败，请长按上方链接手动复制', 'error');
         }
-      };
+      }
 
-      window.copyYamlContent = async function (e) {
-        if (e) e.preventDefault();
+      copyBtn.addEventListener('click', () => handleCopyUrl(false));
+      copyInstantBtn.addEventListener('click', () => handleCopyUrl(true));
+
+      copyYamlBtn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
         const content = yamlPreview.textContent || '';
         if (!content) return;
         try {
@@ -474,9 +761,9 @@
           copyYamlBtn.textContent = '已复制 ✓';
           setTimeout(() => { copyYamlBtn.textContent = oldText; }, 1800);
         } catch (_) {
-          setStatus('YAML 复制失败，请手动全选复制', true);
+          setStatus('YAML 复制失败，请手动全选复制', 'error');
         }
-      };
+      });
 
       function yamlScalar(v) {
         if (v === null || v === undefined) return 'null';
@@ -558,7 +845,6 @@
         return `${pad}${yamlScalar(val)}`;
       }
 
-      // 轻量级 Clash YAML proxies: 解析器（兼容花括号流式格式与多行缩进格式）
       function stripYamlComment(line) {
         let quote = null;
         for (let i = 0; i < line.length; i++) {
@@ -1644,8 +1930,8 @@
         }
       }
 
-      async function fetchSubscriptionText(workerBase, targetUrl, idx) {
-        const proxyUrl = buildWorkerProxyUrl(workerBase, targetUrl);
+      async function fetchSubscriptionText(targetUrl, idx) {
+        const proxyUrl = buildWorkerProxyUrl(targetUrl);
         let res;
         let lastErrMsg = '';
         try {
@@ -1683,9 +1969,9 @@
         return { ok: true, error: '', proxies: parsedFromSub };
       }
 
-      async function fetchOverrideScript(overrideUrl, workerBase) {
-        const sep = overrideUrl.includes('?') ? '&' : '?';
-        const freshUrl = `${overrideUrl}${sep}_=${Date.now()}`;
+      async function fetchOverrideScript() {
+        const sep = OVERRIDE_SCRIPT_URL.includes('?') ? '&' : '?';
+        const freshUrl = `${OVERRIDE_SCRIPT_URL}${sep}_=${Date.now()}`;
         let res = null;
         let via = '直连 GitHub';
 
@@ -1696,21 +1982,21 @@
         }
 
         if (!res || !res.ok) {
-          via = 'CORS Worker 代理';
-          const proxied = buildWorkerProxyUrl(workerBase, freshUrl);
+          via = 'CORS Worker';
+          const proxied = buildWorkerProxyUrl(freshUrl);
           res = await fetchWithTimeout(proxied, { method: 'GET', cache: 'no-store' }, 15000);
         }
 
         if (!res || !res.ok) {
-          throw new Error(`覆写脚本拉取失败（HTTP ${res ? res.status : '网络异常'}）`);
+          throw new Error(`FIClash.js 拉取失败（HTTP ${res ? res.status : '网络异常'}）`);
         }
 
         const scriptText = await res.text();
         if (!scriptText || !scriptText.trim()) {
-          throw new Error('覆写脚本内容为空');
+          throw new Error('FIClash.js 内容为空');
         }
         if (/^\s*<!doctype\s+html|^\s*<html/i.test(scriptText)) {
-          throw new Error('覆写脚本地址返回了网页而非 JS 代码，请检查是否为 Raw 地址');
+          throw new Error('FIClash.js 返回了网页而非 JS 代码');
         }
 
         return { scriptText, via };
@@ -1719,41 +2005,37 @@
       function executeOverrideScript(scriptText, baseConfig) {
         const runner = new Function(
           'config',
-          `${scriptText}\n;if (typeof main !== 'function') { throw new Error('覆写脚本中未定义 main(config) 函数'); }\nreturn main(config);`
+          `${scriptText}\n;if (typeof main !== 'function') { throw new Error('FIClash.js 中未定义 main(config) 函数'); }\nreturn main(config);`
         );
         const result = runner(baseConfig);
         if (!result || typeof result !== 'object' || !Array.isArray(result['proxy-groups'])) {
-          throw new Error('覆写脚本返回的不是有效的 Clash 配置对象');
+          throw new Error('FIClash.js 返回的不是有效的 Clash 配置对象');
         }
         return result;
       }
 
-      window.convertAndPush = async function () {
+      pushBtn.addEventListener('click', async () => {
         if (isSubmitting) return;
 
         const gistId = sanitizeGistId(gistEl.value);
         gistEl.value = gistId;
         const token = tokenEl.value.trim();
-        const overrideUrl = normalizeHttpUrl(overrideEl.value, DEFAULT_OVERRIDE_URL);
-        overrideEl.value = overrideUrl;
-        localStorage.setItem(KEY_OVERRIDE, overrideUrl);
-
-        const workerBase = normalizeHttpUrl(workerEl.value, DEFAULT_WORKER_URL);
-        workerEl.value = workerBase;
-        localStorage.setItem(KEY_WORKER, workerBase);
-
         const raw = inputEl.value.trim();
 
         if (!gistId || gistId.length < 16) {
-          setStatus('Gist ID 格式不正确，请检查或直接粘贴完整 Gist 链接', true);
+          credsExpanded = true;
+          updateCredUi();
+          setStatus('Gist ID 格式不正确，请检查或粘贴完整 Gist 链接', 'error');
           return;
         }
         if (!token) {
-          setStatus('请先填写 GitHub Token', true);
+          credsExpanded = true;
+          updateCredUi();
+          setStatus('请先填写 GitHub Token', 'error');
           return;
         }
         if (!raw) {
-          setStatus('请粘贴订阅 URL、节点链接或 Base64 订阅内容', true);
+          setStatus('请粘贴订阅链接或节点内容', 'error');
           return;
         }
 
@@ -1780,9 +2062,9 @@
           let fetchedOkCount = 0;
 
           if (subUrls.length) {
-            setStatus(`正在并发抓取 ${subUrls.length} 个订阅...`);
+            setStatus(`正在并发抓取 ${subUrls.length} 个订阅...`, 'loading');
             const results = await Promise.all(
-              subUrls.map((targetUrl, idx) => fetchSubscriptionText(workerBase, targetUrl, idx))
+              subUrls.map((targetUrl, idx) => fetchSubscriptionText(targetUrl, idx))
             );
             for (const r of results) {
               if (r.ok) {
@@ -1827,13 +2109,15 @@
           }
 
           if (!proxies.length) {
-            const errDetail = fetchErrors.length ? `：${fetchErrors.join('；')}` : '，请检查订阅链接或节点格式（支持 vless / vmess / trojan / ss / hy2 / tuic / anytls）';
-            setStatus(`未解析出有效节点${errDetail}`, true);
+            const errDetail = fetchErrors.length
+              ? `：${fetchErrors.join('；')}`
+              : '，请检查订阅链接或节点格式';
+            setStatus(`未解析出有效节点${errDetail}`, 'error');
             return;
           }
 
-          setStatus('正在拉取 FIClash.js 覆写脚本并转换配置...');
-          const { scriptText, via } = await fetchOverrideScript(overrideUrl, workerBase);
+          setStatus('正在引入规则并生成配置...', 'loading');
+          const { scriptText, via } = await fetchOverrideScript();
 
           const allParsedNames = proxies.map(p => p.name);
           const baseConfig = {
@@ -1857,7 +2141,7 @@
           const finalRules = Array.isArray(finalConfig['rules']) ? finalConfig['rules'] : [];
           const yamlContent = toYaml(finalConfig);
 
-          setStatus('正在更新私密 Gist...');
+          setStatus('正在推送至私密 Gist...', 'loading');
           const res = await fetchWithTimeout(
             `https://api.github.com/gists/${gistId}`,
             {
@@ -1879,63 +2163,63 @@
             const data = await res.json();
             currentInstantUrl = data.files['clash.yaml'].raw_url;
             currentRawUrl = toLatestGistRawUrl(currentInstantUrl);
-            localStorage.setItem(KEY_GIST, gistId);
-            localStorage.setItem(KEY_RAW_URL, currentRawUrl);
-            localStorage.setItem(KEY_INSTANT_URL, currentInstantUrl);
+            storeSet(KEY_GIST, gistId);
+            storeSet(KEY_TOKEN, token);
+            storeSet(KEY_RAW_URL, currentRawUrl);
+            storeSet(KEY_INSTANT_URL, currentInstantUrl);
+
+            credsExpanded = false;
+            updateCredUi();
 
             const protoDetail = Object.entries(protoStats).map(([k, v]) => `${k} ${v}`).join(' / ');
             const extraNote = [
-              subUrls.length ? `已抓取订阅 ${fetchedOkCount}/${subUrls.length} 个` : '',
-              dedupCount ? `已去重 ${dedupCount} 条` : ''
-            ].filter(Boolean).join('，');
+              subUrls.length ? `抓取 ${fetchedOkCount}/${subUrls.length}` : '',
+              dedupCount ? `去重 ${dedupCount}` : ''
+            ].filter(Boolean).join(' · ');
 
-            setStatus(`更新成功 [${formatNow()}]（共 ${proxies.length} 个节点 [${protoDetail}]，${finalGroups.length} 个策略组，${finalRules.length} 条规则${extraNote ? `，${extraNote}` : ''}）`);
+            setStatus(`✓ 更新成功 · ${formatNow()}`, 'ok');
 
-            const regionSummary = ['美国', '日本', '香港', '台湾', '新加坡']
-              .map(r => {
-                const g = finalGroups.find(x => x && x.name === r);
-                return g && Array.isArray(g.proxies) ? `${r}(${g.proxies.length})` : '';
-              })
-              .filter(Boolean)
+            const regionSummary = finalGroups
+              .filter(g => g && g.type === 'url-test' && g.name !== '自动选择' && Array.isArray(g.proxies))
+              .map(g => `${g.name}(${g.proxies.length})`)
               .join('、');
 
-            const warnNote = fetchErrors.length ? `\n⚠️ 部分订阅抓取异常：${fetchErrors.join('；')}` : '';
+            const warnNote = fetchErrors.length ? `\n⚠️ 异常订阅：${fetchErrors.join('；')}` : '';
 
             aiSummaryEl.style.display = 'block';
             aiSummaryEl.textContent =
-              `✅ 已成功引入并执行 FIClash.js（来源：${via}）\n` +
-              `📋 策略组（${finalGroups.length}）：${finalGroups.map(g => g.name).join(' → ')}\n` +
-              (regionSummary ? `🌍 地区分组节点数：${regionSummary}\n` : '') +
-              `🛡️ DNS 模式：${finalConfig.dns && finalConfig.dns['enhanced-mode'] ? finalConfig.dns['enhanced-mode'] : '未知'}（respect-rules: ${finalConfig.dns && finalConfig.dns['respect-rules'] ? '开启' : '关闭'}）` +
-              `${warnNote}\n` +
-              `💡 提示：生成的 clash.yaml 已内置完整规则与 DNS，直接导入 FlClash 即可使用，无需再在 FlClash 里重复挂载覆写脚本。`;
+              `节点：${proxies.length} 个（${protoDetail}${extraNote ? ` · ${extraNote}` : ''}）\n` +
+              `规则：${finalGroups.length} 组 / ${finalRules.length} 条（${via}）\n` +
+              (regionSummary ? `地区：${regionSummary}` : '') +
+              `${warnNote}`;
 
-            urlEl.textContent = `永久订阅：${currentRawUrl}`;
+            urlEl.textContent = currentRawUrl;
+            urlEl.style.display = 'block';
             copyBtnRow.style.display = 'flex';
             yamlPreview.textContent = yamlContent;
             yamlDetails.style.display = 'block';
           } else {
             const err = await res.json().catch(() => ({}));
             if (res.status === 401) {
-              setStatus('更新失败（HTTP 401）：GitHub Token 无效或已过期，请检查 Token', true);
+              setStatus('更新失败（401）：GitHub Token 无效或已过期', 'error');
             } else if (res.status === 403) {
-              setStatus('更新失败（HTTP 403）：Token 缺少 gist 写入权限或触发接口频率限制', true);
+              setStatus('更新失败（403）：Token 缺少 gist 权限或触发限流', 'error');
             } else if (res.status === 404) {
-              setStatus('更新失败（HTTP 404）：未找到该 Gist ID，或当前 Token 无权访问此私密 Gist', true);
+              setStatus('更新失败（404）：未找到该 Gist ID 或无权限访问', 'error');
             } else {
-              setStatus(`更新失败（HTTP ${res.status}）：${err.message || '未知错误'}`, true);
+              setStatus(`更新失败（${res.status}）：${err.message || '未知错误'}`, 'error');
             }
           }
         } catch (e) {
           if (e && e.name === 'AbortError') {
-            setStatus('网络请求超时（15 秒），请检查网络连接或 GitHub 访问是否正常', true);
+            setStatus('请求超时（15 秒），请检查网络连接', 'error');
           } else {
-            setStatus(`转换失败：${e.message}`, true);
+            setStatus(`转换失败：${e.message}`, 'error');
           }
         } finally {
           setSubmitting(false);
         }
-      };
+      });
     })();
   </script>
 </body>
