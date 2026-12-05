@@ -4,27 +4,26 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Minimal & Hardened Override v2.6
+  // FlClash / Mihomo Minimal & Hardened Override v2.8
   //
   // Group Order:
   //   1. 节点选择
   //   2. 自动选择
-  //   3. TikTok
-  //   4. Twitter
-  //   5. Gemini
-  //   6. YouTube
-  //   7. ChatGPT
-  //   8. Telegram
-  //   9. FluxDown
-  //  10. Instagram
-  //  11. Google Photos
-  //  12. 国内直连
-  //
-  // DNS Anti-Leak:
-  //   respect-rules: true + foreign IP-DoH default + domestic IP-DoH for CN/direct/nodes
-  //
-  // Icons:
-  //   100% self-contained inline SVG Data URIs (no external icon CDN)
+  //   3. TikTok        (Default -> 美国)
+  //   4. Twitter       (Default -> 香港)
+  //   5. Gemini        (Default -> 美国)
+  //   6. YouTube       (Default -> 香港)
+  //   7. ChatGPT       (Default -> 美国)
+  //   8. Telegram      (Default -> 新加坡)
+  //   9. FluxDown      (Default -> 自动选择)
+  //  10. Instagram     (Default -> 香港)
+  //  11. Google Photos (Default -> 日本)
+  //  12. 美国
+  //  13. 日本
+  //  14. 香港
+  //  15. 台湾
+  //  16. 新加坡
+  //  17. 国内直连
   // ================================================================
 
 
@@ -74,16 +73,14 @@ const main = (config) => {
   // 3. DNS (Strong Anti-Leak Architecture)
   // ================================================================
 
-  // Pure-IP domestic DoH (no plaintext UDP bootstrap needed)
   const domesticNameservers = [
-    "https://223.5.5.5/dns-query",   // AliDNS DoH
-    "https://1.12.12.12/dns-query"   // DNSPod DoH
+    "https://223.5.5.5/dns-query",   // AliDNS IP-DoH
+    "https://1.12.12.12/dns-query"   // DNSPod IP-DoH
   ];
 
-  // Pure-IP foreign DoH (routed via proxy under respect-rules: true)
   const foreignNameservers = [
-    "https://1.1.1.1/dns-query",     // Cloudflare DoH
-    "https://8.8.4.4/dns-query",     // Google DoH
+    "https://1.1.1.1/dns-query",       // Cloudflare DoH
+    "https://8.8.4.4/dns-query",       // Google DoH
     "https://208.67.222.222/dns-query" // OpenDNS DoH
   ];
 
@@ -98,7 +95,6 @@ const main = (config) => {
 
     "prefer-h3": false,
 
-    // DNS queries follow routing rules so foreign DoH goes through proxy
     "respect-rules": true,
 
     "use-system-hosts": false,
@@ -141,10 +137,8 @@ const main = (config) => {
       "119.29.29.29"
     ],
 
-    // Default to foreign DoH via proxy so unknown domains never leak to ISP DNS
     "nameserver": [...foreignNameservers],
 
-    // Resolve proxy node hostnames & direct outbounds via domestic DoH
     "proxy-server-nameserver": [...domesticNameservers],
 
     "direct-nameserver": [...domesticNameservers],
@@ -363,7 +357,56 @@ const main = (config) => {
       '<path d="M32 51a9.5 9.5 0 0 1 0-19z" fill="#4285F4"/>'
     ),
 
-    // Preserved airport basic groups
+    // Region icons
+    "美国": makeSvgUri(
+      '<defs><clipPath id="us"><rect width="64" height="64" rx="14"/></clipPath></defs>' +
+      '<g clip-path="url(#us)">' +
+      '<rect width="64" height="64" fill="#fff"/>' +
+      '<path d="M0 4h64M0 14h64M0 24h64M0 34h64M0 44h64M0 54h64M0 62h64" stroke="#B22234" stroke-width="5"/>' +
+      '<rect width="32" height="34" fill="#3C3B6E"/>' +
+      '<circle cx="9" cy="9" r="2.2" fill="#fff"/><circle cx="17" cy="9" r="2.2" fill="#fff"/><circle cx="25" cy="9" r="2.2" fill="#fff"/>' +
+      '<circle cx="13" cy="17" r="2.2" fill="#fff"/><circle cx="21" cy="17" r="2.2" fill="#fff"/>' +
+      '<circle cx="9" cy="25" r="2.2" fill="#fff"/><circle cx="17" cy="25" r="2.2" fill="#fff"/><circle cx="25" cy="25" r="2.2" fill="#fff"/>' +
+      '</g>'
+    ),
+
+    "日本": makeSvgUri(
+      '<rect x="1" y="1" width="62" height="62" rx="13" fill="#fff" stroke="#E5E7EB" stroke-width="2"/>' +
+      '<circle cx="32" cy="32" r="14" fill="#BC002D"/>'
+    ),
+
+    "香港": makeSvgUri(
+      '<rect width="64" height="64" rx="14" fill="#DE2910"/>' +
+      '<g fill="#fff" transform="translate(32,32)">' +
+      '<ellipse cx="0" cy="-10" rx="4" ry="8"/>' +
+      '<ellipse cx="0" cy="-10" rx="4" ry="8" transform="rotate(72)"/>' +
+      '<ellipse cx="0" cy="-10" rx="4" ry="8" transform="rotate(144)"/>' +
+      '<ellipse cx="0" cy="-10" rx="4" ry="8" transform="rotate(216)"/>' +
+      '<ellipse cx="0" cy="-10" rx="4" ry="8" transform="rotate(288)"/>' +
+      '<circle r="3.5" fill="#DE2910"/>' +
+      '</g>'
+    ),
+
+    "台湾": makeSvgUri(
+      '<rect width="64" height="64" rx="14" fill="#FE0000"/>' +
+      '<rect width="32" height="32" rx="4" fill="#000095"/>' +
+      '<circle cx="16" cy="16" r="6.5" fill="#fff"/>' +
+      '<circle cx="16" cy="16" r="4.2" fill="#000095"/>' +
+      '<circle cx="16" cy="16" r="3.2" fill="#fff"/>'
+    ),
+
+    "新加坡": makeSvgUri(
+      '<rect x="1" y="1" width="62" height="62" rx="13" fill="#fff" stroke="#E5E7EB" stroke-width="2"/>' +
+      '<path d="M1 14a13 13 0 0 1 13-13h36a13 13 0 0 1 13 13v18H1z" fill="#EF3340"/>' +
+      '<circle cx="21" cy="17" r="7.5" fill="#fff"/>' +
+      '<circle cx="24" cy="17" r="6.5" fill="#EF3340"/>' +
+      '<circle cx="31" cy="13" r="1.7" fill="#fff"/>' +
+      '<circle cx="35" cy="17" r="1.7" fill="#fff"/>' +
+      '<circle cx="33" cy="22" r="1.7" fill="#fff"/>' +
+      '<circle cx="27" cy="22" r="1.7" fill="#fff"/>' +
+      '<circle cx="26" cy="17" r="1.7" fill="#fff"/>'
+    ),
+
     "_auto": makeSvgUri(
       '<rect width="64" height="64" rx="14" fill="#F59E0B"/>' +
       '<path d="M35 12L17 35h13l-2 17 19-24H34l1-16z" fill="#fff"/>'
@@ -396,20 +439,40 @@ const main = (config) => {
 
 
   // ================================================================
-  // 8. Original airport proxies & groups
+  // 8. Original airport proxies & info-node filtering
   // ================================================================
 
   const originalProxies = Array.isArray(config["proxies"])
     ? config["proxies"]
     : [];
 
-  const proxyNames = [];
-  const proxyNameSet = {};
+  originalProxies.forEach((proxy) => {
+    if (proxy && proxy.udp === undefined) {
+      proxy.udp = true;
+    }
+  });
+
+  const infoNodePattern =
+    /(官网|网址|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明)/i;
+
+  const rawProxyNames = [];
   originalProxies.forEach((proxy) => {
     if (proxy && proxy.name) {
-      proxyNames.push(proxy.name);
-      proxyNameSet[proxy.name] = true;
+      rawProxyNames.push(proxy.name);
     }
+  });
+
+  const filteredProxyNames = rawProxyNames.filter(
+    (name) => !infoNodePattern.test(String(name))
+  );
+
+  const proxyNames = filteredProxyNames.length > 0
+    ? filteredProxyNames
+    : rawProxyNames;
+
+  const proxyNameSet = {};
+  proxyNames.forEach((name) => {
+    proxyNameSet[name] = true;
   });
 
   const originalGroups = Array.isArray(config["proxy-groups"])
@@ -431,7 +494,12 @@ const main = (config) => {
     "Telegram": true,
     "FluxDown": true,
     "Instagram": true,
-    "Google Photos": true
+    "Google Photos": true,
+    "美国": true,
+    "日本": true,
+    "香港": true,
+    "台湾": true,
+    "新加坡": true
   };
 
   const builtinTargets = {
@@ -608,13 +676,18 @@ const main = (config) => {
           managedGroups[item]
         );
       });
-    group.proxies = uniqueList(mapped);
+
+    if (isMainSelectorGroup(group.name) && proxyNames.length > 0) {
+      group.proxies = uniqueList(["自动选择"].concat(mapped));
+    } else {
+      group.proxies = uniqueList(mapped);
+    }
+
     if (group.proxies.length > 0) {
       finalPreservedGroups.push(group);
     }
   });
 
-  // Enforce order: 节点选择 (1st) -> 自动选择 (2nd) -> others
   function getPreservedRank(group) {
     if (!group || !group.name) return 99;
     if (isMainSelectorGroup(group.name)) return 1;
@@ -627,7 +700,95 @@ const main = (config) => {
 
 
   // ================================================================
-  // 11. Minimal Official MetaCubeX Binary Rule Providers (.mrs)
+  // 11. Region Groups (美国 / 日本 / 香港 / 台湾 / 新加坡)
+  // ================================================================
+
+  const regionOrder = ["美国", "日本", "香港", "台湾", "新加坡"];
+
+  const regionPatterns = {
+    "美国": [
+      /美国/i, /\bUS\b/i, /\bUSA\b/i, /LAX/i, /SFO/i, /JFK/i, /SJC/i,
+      /SEA/i, /ORD/i, /DFW/i, /IAD/i, /United\s*States/i, /America/i,
+      /Los\s*Angeles/i, /San\s*Jose/i, /New\s*York/i, /Seattle/i, /Silicon\s*Valley/i
+    ],
+    "日本": [
+      /日本/i, /\bJP\b/i, /NRT/i, /HND/i, /KIX/i, /CTS/i, /FUK/i, /TYO/i,
+      /OSA/i, /Japan/i, /Tokyo/i, /Osaka/i
+    ],
+    "香港": [
+      /香港/i, /\bHK\b/i, /HKG/i, /Hong\s*Kong/i, /HongKong/i
+    ],
+    "台湾": [
+      /台湾/i, /台灣/i, /\bTW\b/i, /TPE/i, /KHH/i, /TSA/i, /Taiwan/i, /Taipei/i
+    ],
+    "新加坡": [
+      /新加坡/i, /狮城/i, /\bSG\b/i, /SIN/i, /XSP/i, /Singapore/i
+    ]
+  };
+
+  const regionNodes = {
+    "美国": [],
+    "日本": [],
+    "香港": [],
+    "台湾": [],
+    "新加坡": []
+  };
+
+  proxyNames.forEach((name) => {
+    for (let r = 0; r < regionOrder.length; r++) {
+      const region = regionOrder[r];
+      const patterns = regionPatterns[region];
+      let matched = false;
+      for (let i = 0; i < patterns.length; i++) {
+        if (patterns[i].test(String(name))) {
+          regionNodes[region].push(name);
+          matched = true;
+          break;
+        }
+      }
+      if (matched) break;
+    }
+  });
+
+  const regionGroups = [];
+  const availableRegionSet = {};
+
+  regionOrder.forEach((region) => {
+    const nodes = regionNodes[region];
+    if (!nodes || nodes.length === 0) return;
+
+    const group = {
+      "name": region,
+      "type": "url-test",
+      "proxies": nodes,
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": 300,
+      "timeout": 5000,
+      "tolerance": 50,
+      "lazy": true,
+      "max-failed-times": 3,
+      "expected-status": 204
+    };
+
+    const icon = getGroupIcon(region);
+    if (icon) group["icon"] = icon;
+
+    regionGroups.push(group);
+    availableRegionSet[region] = true;
+  });
+
+  const availableRegions = regionGroups.map((g) => g.name);
+
+  // Also expose the 5 regions at the top of 节点选择 for convenient manual switching
+  finalPreservedGroups.forEach((group) => {
+    if (isMainSelectorGroup(group.name) && proxyNames.length > 0) {
+      group.proxies = uniqueList(["自动选择"].concat(availableRegions).concat(group.proxies));
+    }
+  });
+
+
+  // ================================================================
+  // 12. Minimal Official MetaCubeX Binary Rule Providers (.mrs)
   // ================================================================
 
   const geositeBaseURL =
@@ -671,15 +832,66 @@ const main = (config) => {
 
 
   // ================================================================
-  // 12. Proxy Groups (Exact Requested Display Order)
+  // 13. Proxy Groups (Service Groups with Smart Default Regions)
   // ================================================================
 
   const hasValidProxies = proxyNames.length > 0;
   const preservedNames = finalPreservedGroups.map((g) => g.name);
 
-  const serviceProxyTargetList = hasValidProxies
-    ? uniqueList(["自动选择"].concat(preservedNames).concat(["国内直连"]).concat(proxyNames).concat(["REJECT"]))
-    : ["REJECT"];
+  function buildServiceProxies(preferredTargets) {
+    if (!hasValidProxies) {
+      return ["REJECT"];
+    }
+
+    let defaultTarget = null;
+    if (Array.isArray(preferredTargets)) {
+      for (let i = 0; i < preferredTargets.length; i++) {
+        const candidate = preferredTargets[i];
+        if (
+          availableRegionSet[candidate] ||
+          candidate === "自动选择" ||
+          candidate === "国内直连"
+        ) {
+          defaultTarget = candidate;
+          break;
+        }
+      }
+    }
+
+    const head = defaultTarget ? [defaultTarget] : [];
+    return uniqueList(
+      head
+        .concat(availableRegions)
+        .concat(["自动选择"])
+        .concat(preservedNames)
+        .concat(["国内直连"])
+        .concat(proxyNames)
+        .concat(["REJECT"])
+    );
+  }
+
+  function createBusinessGroup(name, preferredTargets) {
+    const group = {
+      "name": name,
+      "type": "select",
+      "proxies": buildServiceProxies(preferredTargets)
+    };
+    const icon = getGroupIcon(name);
+    if (icon) group["icon"] = icon;
+    return group;
+  }
+
+  const businessGroups = [
+    createBusinessGroup("TikTok",        ["美国", "日本", "新加坡", "台湾"]),
+    createBusinessGroup("Twitter",       ["香港", "新加坡", "日本", "美国"]),
+    createBusinessGroup("Gemini",        ["美国", "日本", "新加坡", "台湾"]),
+    createBusinessGroup("YouTube",       ["香港", "台湾", "新加坡", "日本", "美国"]),
+    createBusinessGroup("ChatGPT",       ["美国", "日本", "新加坡", "台湾"]),
+    createBusinessGroup("Telegram",      ["新加坡", "香港", "日本", "台湾", "美国"]),
+    createBusinessGroup("FluxDown",      ["自动选择", "香港", "新加坡", "日本", "美国", "国内直连"]),
+    createBusinessGroup("Instagram",     ["香港", "新加坡", "日本", "美国"]),
+    createBusinessGroup("Google Photos", ["日本", "新加坡", "美国", "台湾", "香港"])
+  ];
 
   const domesticDirectGroup = {
     "name": "国内直连",
@@ -688,36 +900,14 @@ const main = (config) => {
     "icon": getGroupIcon("国内直连")
   };
 
-  function createBusinessGroup(name) {
-    const group = {
-      "name": name,
-      "type": "select",
-      "proxies": serviceProxyTargetList.slice()
-    };
-    const icon = getGroupIcon(name);
-    if (icon) group["icon"] = icon;
-    return group;
-  }
-
-  const businessGroups = [
-    createBusinessGroup("TikTok"),
-    createBusinessGroup("Twitter"),
-    createBusinessGroup("Gemini"),
-    createBusinessGroup("YouTube"),
-    createBusinessGroup("ChatGPT"),
-    createBusinessGroup("Telegram"),
-    createBusinessGroup("FluxDown"),
-    createBusinessGroup("Instagram"),
-    createBusinessGroup("Google Photos")
-  ];
-
   config["proxy-groups"] = finalPreservedGroups
     .concat(businessGroups)
+    .concat(regionGroups)
     .concat([domesticDirectGroup]);
 
 
   // ================================================================
-  // 13. Minimal & Essential Routing Rules
+  // 14. Minimal & Essential Routing Rules
   // ================================================================
 
   config["rules"] = [
@@ -735,7 +925,15 @@ const main = (config) => {
     "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
 
     // --------------------------------------------------------------
-    // 2. FluxDown (Before CN rules so downloads obey FluxDown group)
+    // 2. IP / DNS Leak Test Sites (Always forced through proxy)
+    // --------------------------------------------------------------
+    "DOMAIN-SUFFIX,browserleaks.com,自动选择",
+    "DOMAIN-SUFFIX,ipleak.net,自动选择",
+    "DOMAIN-SUFFIX,ip.sb,自动选择",
+    "DOMAIN-SUFFIX,whoer.net,自动选择",
+
+    // --------------------------------------------------------------
+    // 3. FluxDown (Before CN rules so downloads obey FluxDown group)
     // --------------------------------------------------------------
     "PROCESS-NAME,com.fluxdown.app,FluxDown",
     "PROCESS-NAME,fluxdown,FluxDown",
@@ -745,39 +943,39 @@ const main = (config) => {
     "DOMAIN-SUFFIX,fluxdown.com,FluxDown",
 
     // --------------------------------------------------------------
-    // 3. TikTok
+    // 4. TikTok
     // --------------------------------------------------------------
     "PROCESS-NAME,com.zhiliaoapp.musically,TikTok",
     "PROCESS-NAME,com.ss.android.ugc.trill,TikTok",
     "RULE-SET,TikTok,TikTok",
 
     // --------------------------------------------------------------
-    // 4. Twitter (X)
+    // 5. Twitter (X)
     // --------------------------------------------------------------
     "PROCESS-NAME,com.twitter.android,Twitter",
     "RULE-SET,Twitter,Twitter",
 
     // --------------------------------------------------------------
-    // 5. Gemini
+    // 6. Gemini
     // --------------------------------------------------------------
     "PROCESS-NAME,com.google.android.apps.bard,Gemini",
     "RULE-SET,Gemini,Gemini",
 
     // --------------------------------------------------------------
-    // 6. YouTube
+    // 7. YouTube
     // --------------------------------------------------------------
     "PROCESS-NAME,com.google.android.youtube,YouTube",
     "PROCESS-NAME,com.google.android.apps.youtube.music,YouTube",
     "RULE-SET,YouTube,YouTube",
 
     // --------------------------------------------------------------
-    // 7. ChatGPT
+    // 8. ChatGPT
     // --------------------------------------------------------------
     "PROCESS-NAME,com.openai.chatgpt,ChatGPT",
     "RULE-SET,ChatGPT,ChatGPT",
 
     // --------------------------------------------------------------
-    // 8. Telegram
+    // 9. Telegram
     // --------------------------------------------------------------
     "PROCESS-NAME,org.telegram.messenger,Telegram",
     "PROCESS-NAME,org.telegram.messenger.web,Telegram",
@@ -785,13 +983,13 @@ const main = (config) => {
     "RULE-SET,Telegram,Telegram",
 
     // --------------------------------------------------------------
-    // 9. Instagram
+    // 10. Instagram
     // --------------------------------------------------------------
     "PROCESS-NAME,com.instagram.android,Instagram",
     "RULE-SET,Instagram,Instagram",
 
     // --------------------------------------------------------------
-    // 10. Google Photos
+    // 11. Google Photos
     // --------------------------------------------------------------
     "PROCESS-NAME,com.google.android.apps.photos,Google Photos",
     "DOMAIN-SUFFIX,photos.google.com,Google Photos",
@@ -804,7 +1002,7 @@ const main = (config) => {
     "DOMAIN-SUFFIX,photospicker.googleapis.com,Google Photos",
 
     // --------------------------------------------------------------
-    // 11. Essential Domestic & Private Rules
+    // 12. Essential Domestic & Private Rules
     // --------------------------------------------------------------
     "GEOSITE,private,国内直连",
     "GEOSITE,cn,国内直连",
@@ -813,7 +1011,7 @@ const main = (config) => {
     "GEOIP,cn,国内直连,no-resolve",
 
     // --------------------------------------------------------------
-    // 12. Final Fallback
+    // 13. Final Fallback
     // --------------------------------------------------------------
     "MATCH,自动选择"
 
