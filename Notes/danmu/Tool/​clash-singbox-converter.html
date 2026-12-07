@@ -1,9 +1,9 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="color-scheme" content="light" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
   <title>订阅转换</title>
   <style>
     :root {
@@ -74,6 +74,7 @@
       align-items: center;
     }
     input[type="text"],
+    input[type="url"],
     input[type="password"],
     textarea {
       width: 100%;
@@ -89,10 +90,12 @@
       transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
     }
     input[type="text"],
+    input[type="url"],
     input[type="password"] {
       height: 42px;
     }
     input[type="text"]:focus,
+    input[type="url"]:focus,
     input[type="password"]:focus,
     textarea:focus {
       background: #ffffff;
@@ -239,19 +242,19 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="card">
+    <form class="card" autocomplete="off" onsubmit="return false;">
       <h1>订阅转换</h1>
 
       <div class="form">
         <div class="field">
           <label for="worker">Worker 地址</label>
-          <input id="worker" type="text" value="https://hidden-glitter-26fd.miyako.workers.dev" spellcheck="false" />
+          <input id="worker" name="worker_endpoint" type="url" value="https://hidden-glitter-26fd.miyako.workers.dev" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         </div>
 
         <div class="field">
           <label for="token">访问密码（TOKEN）</label>
           <div class="input-wrap has-eye">
-            <input id="token" type="password" placeholder="请输入 TOKEN" autocomplete="off" />
+            <input id="token" name="access_token" type="password" placeholder="请输入 TOKEN" autocomplete="new-password" data-lpignore="true">
             <button class="eye-btn" type="button" onclick="toggleEye()" aria-label="显示或隐藏密码">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -263,18 +266,18 @@
 
         <div class="field">
           <label for="subs">订阅或节点链接</label>
-          <textarea id="subs" spellcheck="false"></textarea>
+          <textarea id="subs" name="sub_nodes" autocomplete="off" spellcheck="false"></textarea>
         </div>
 
         <div class="actions">
           <label class="switch">
-            <input id="skipCert" type="checkbox" />
+            <input id="skipCert" type="checkbox">
             <span>跳过 TLS 证书校验</span>
           </label>
           <button class="btn btn-primary" id="genBtn" type="button" onclick="gen()">生成订阅链接</button>
         </div>
       </div>
-    </div>
+    </form>
 
     <div class="card result" id="out">
       <div class="item">
@@ -305,13 +308,45 @@
   </div>
 
   <script>
+    const DEFAULT_WORKER = 'https://hidden-glitter-26fd.miyako.workers.dev';
     const $ = (id) => document.getElementById(id);
 
-    ['worker', 'token', 'subs'].forEach((k) => {
-      const saved = localStorage.getItem('subgen_' + k);
-      if (saved !== null) $(k).value = saved;
+    function storageGet(k) {
+      try { return localStorage.getItem(k); } catch (e) { return null; }
+    }
+    function storageSet(k, v) {
+      try { localStorage.setItem(k, v); } catch (e) {}
+    }
+    function storageRemove(k) {
+      try { localStorage.removeItem(k); } catch (e) {}
+    }
+    function isValidWorkerUrl(v) {
+      return /^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\x21-\x7e]*)?$/i.test(String(v || '').trim());
+    }
+
+    ['subgen_worker', 'subgen_token', 'subgen_subs', 'subgen_skipCert'].forEach(storageRemove);
+
+    function restoreState() {
+      const savedWorker = storageGet('sc_v2_worker');
+      $('worker').value = isValidWorkerUrl(savedWorker) ? savedWorker.trim() : DEFAULT_WORKER;
+
+      const savedToken = storageGet('sc_v2_token');
+      $('token').value = savedToken !== null ? savedToken : '';
+
+      const savedSubs = storageGet('sc_v2_subs');
+      $('subs').value = savedSubs !== null ? savedSubs : '';
+
+      $('skipCert').checked = storageGet('sc_v2_skipCert') === '1';
+    }
+
+    restoreState();
+    window.addEventListener('pageshow', () => {
+      setTimeout(() => {
+        if (!isValidWorkerUrl($('worker').value)) {
+          $('worker').value = DEFAULT_WORKER;
+        }
+      }, 60);
     });
-    $('skipCert').checked = localStorage.getItem('subgen_skipCert') === '1';
 
     let clashUrl = '';
 
@@ -336,8 +371,9 @@
 
     async function gen() {
       const base = $('worker').value.trim().replace(/\/+$/, '');
-      if (!/^https?:\/\//i.test(base)) {
+      if (!isValidWorkerUrl(base)) {
         alert('请填写有效的 Worker 地址（以 https:// 开头）');
+        $('worker').value = DEFAULT_WORKER;
         return;
       }
 
@@ -348,10 +384,10 @@
         .filter(Boolean)
         .join('\n');
 
-      localStorage.setItem('subgen_worker', base);
-      localStorage.setItem('subgen_token', token);
-      localStorage.setItem('subgen_subs', $('subs').value);
-      localStorage.setItem('subgen_skipCert', $('skipCert').checked ? '1' : '0');
+      storageSet('sc_v2_worker', base);
+      storageSet('sc_v2_token', token);
+      storageSet('sc_v2_subs', $('subs').value);
+      storageSet('sc_v2_skipCert', $('skipCert').checked ? '1' : '0');
 
       const btn = $('genBtn');
       btn.disabled = true;
@@ -375,7 +411,7 @@
             const data = await r.json();
             if (data && data.id) shortId = data.id;
           }
-        } catch {}
+        } catch (e) {}
       }
 
       btn.disabled = false;
@@ -417,7 +453,7 @@
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand('copy'); cb(); } catch {}
+      try { document.execCommand('copy'); cb(); } catch (e) {}
       document.body.removeChild(ta);
     }
 
