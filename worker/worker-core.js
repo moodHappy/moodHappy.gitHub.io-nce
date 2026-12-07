@@ -1,3 +1,6 @@
+const NODE_LINK_RE = /^(vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\//i;
+const INFO_NODE_RE = /(官网|网址|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|expire|traffic)/i;
+
 export default {
   async fetch(request, env) {
     const reqUrl = new URL(request.url);
@@ -12,14 +15,14 @@ export default {
     }
 
     const rawSubParam = reqUrl.searchParams.get('url') || env.SUB_URL || '';
-    const subUrls = rawSubParam
-      .split(/[\r\n|]+/)
+    const entries = String(rawSubParam)
+      .split(/[\r\n]+/)
+      .flatMap(l => l.split(/\|(?=(?:https?|vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\/)/i))
       .map(s => s.trim())
-      .filter(s => /^https?:\/\//i.test(s));
+      .filter(Boolean);
 
-    if (!subUrls.length) {
-      return new Response('Missing SUB_URL or ?url= parameter', { status: 400 });
-    }
+    const subUrls = entries.filter(s => /^https?:\/\//i.test(s));
+    const directLines = entries.filter(s => NODE_LINK_RE.test(s));
 
     const ua = (request.headers.get('user-agent') || '').toLowerCase();
     let target = (reqUrl.searchParams.get('target') || '').toLowerCase();
@@ -32,24 +35,40 @@ export default {
       const rawProxies = [];
       let subUserInfoHeader = '';
 
-      const results = await Promise.all(
-        subUrls.map(async (u) => {
-          const r = await fetch(u, { headers: { 'User-Agent': 'FlClash/1.0 clash-meta' } });
-          if (!r.ok) throw new Error(`上游订阅返回 HTTP ${r.status}`);
-          const info = r.headers.get('subscription-userinfo');
-          const text = await r.text();
-          return { info, text };
-        })
-      );
+      if (directLines.length) {
+        rawProxies.push(...parseTextToProxies(directLines.join('\n')));
+      }
 
-      for (const item of results) {
-        if (!subUserInfoHeader && item.info) subUserInfoHeader = item.info;
-        rawProxies.push(...parseTextToProxies(item.text));
+      if (subUrls.length) {
+        const results = await Promise.all(
+          subUrls.map(async (u) => {
+            const r = await fetch(u, { headers: { 'User-Agent': 'FlClash/1.0 clash-meta' } });
+            if (!r.ok) throw new Error(`上游订阅返回 HTTP ${r.status}`);
+            const info = r.headers.get('subscription-userinfo');
+            const text = await r.text();
+            return { info, text };
+          })
+        );
+
+        for (const item of results) {
+          if (!subUserInfoHeader && item.info) subUserInfoHeader = item.info;
+          rawProxies.push(...parseTextToProxies(item.text));
+        }
+      }
+
+      if (!subUrls.length && !directLines.length && rawSubParam.trim()) {
+        try {
+          const decoded = b64DecodeUtf8(rawSubParam.trim());
+          if (decoded.includes('://')) rawProxies.push(...parseTextToProxies(decoded));
+        } catch {}
+      }
+
+      if (!subUrls.length && !directLines.length && !rawProxies.length) {
+        return new Response('Missing SUB_URL or ?url= parameter', { status: 400 });
       }
 
       const proxies = [];
-      const seenNames = new Set();
-      const seenFingerprints = new Set();
+      const fpIndex = new Map();
 
       for (const p of rawProxies) {
         if (!p || !p.server || !p.port) continue;
@@ -57,15 +76,24 @@ export default {
           p['skip-cert-verify'] = true;
         }
         const fp = getProxyFingerprint(p);
-        if (seenFingerprints.has(fp)) continue;
-        seenFingerprints.add(fp);
+        if (fpIndex.has(fp)) {
+          const idx = fpIndex.get(fp);
+          if (INFO_NODE_RE.test(proxies[idx].name || '') && !INFO_NODE_RE.test(p.name || '')) {
+            proxies[idx] = p;
+          }
+          continue;
+        }
+        fpIndex.set(fp, proxies.length);
+        proxies.push(p);
+      }
 
+      const seenNames = new Set();
+      for (const p of proxies) {
         const base = cleanInvisible(p.name).replace(/["'\\]/g, '').trim() || 'Node';
         let nm = base, i = 1;
         while (seenNames.has(nm)) nm = `${base}_${i++}`;
         seenNames.add(nm);
         p.name = nm;
-        proxies.push(p);
       }
 
       if (!proxies.length) {
@@ -376,7 +404,7 @@ function parseLine(line) {
     if (hasTls) {
       p.tls = true;
       p.servername = cleanInvisible(d.sni || d.host || (!isIpAddress(server) ? server : ''));
-      if (isTruthyParam(d.allowInsecure)) p['skip-cert-verify'] = true;
+      if (isTruthyParam(d.allowInsecure || d.insecure)) p['skip-cert-verify'] = true;
       if (d.alpn) { const alpn = parseListParam(d.alpn); if (alpn.length) p.alpn = alpn; }
     }
     const net = cleanInvisible(d.net || 'tcp').toLowerCase();
