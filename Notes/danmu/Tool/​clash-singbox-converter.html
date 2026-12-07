@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
+  <meta name="google" content="notranslate">
   <title>订阅转换</title>
   <style>
     :root {
@@ -101,8 +102,8 @@
       background: var(--glass-well);
       color: var(--text);
       border-radius: 14px;
-      padding: 10px 14px;
-      font-size: 14px;
+      padding: 10px 13px;
+      font-size: 13.5px;
       font-family: inherit;
       line-height: 1.5;
       outline: none;
@@ -125,6 +126,10 @@
       box-shadow:
         0 0 0 4px rgba(0, 113, 227, 0.14),
         0 2px 8px rgba(0, 113, 227, 0.08);
+    }
+    .masked {
+      -webkit-text-security: disc;
+      text-security: disc;
     }
     .has-eye input { padding-right: 42px; }
     .eye-btn {
@@ -286,19 +291,19 @@
   <div class="ambient" aria-hidden="true"></div>
 
   <div class="wrap">
-    <form class="card" autocomplete="off" onsubmit="return false;">
+    <div class="card">
       <h1>订阅转换</h1>
 
       <div class="form">
         <div class="field">
           <label for="worker">Worker 地址</label>
-          <input id="worker" name="worker_endpoint" type="url" value="https://hidden-glitter-26fd.miyako.workers.dev" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+          <input id="worker" name="w_url_x" type="url" value="https://hidden-glitter-26fd.miyako.workers.dev" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
         </div>
 
         <div class="field">
           <label for="token">访问密码（TOKEN）</label>
           <div class="input-wrap has-eye">
-            <input id="token" name="access_token" type="password" placeholder="请输入 TOKEN" autocomplete="new-password" data-lpignore="true">
+            <input id="token" name="w_key_x" type="text" class="masked" placeholder="请输入 TOKEN" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
             <button class="eye-btn" type="button" onclick="toggleEye()" aria-label="显示或隐藏密码">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -310,18 +315,18 @@
 
         <div class="field">
           <label for="subs">订阅或节点链接</label>
-          <textarea id="subs" name="sub_nodes" autocomplete="off" spellcheck="false"></textarea>
+          <textarea id="subs" name="w_sub_x" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
         </div>
 
         <div class="actions">
           <label class="switch">
-            <input id="skipCert" type="checkbox">
+            <input id="skipCert" name="w_skip_x" type="checkbox" autocomplete="off">
             <span>跳过 TLS 证书校验</span>
           </label>
           <button class="btn btn-primary" id="genBtn" type="button" onclick="gen()">生成订阅链接</button>
         </div>
       </div>
-    </form>
+    </div>
 
     <div class="card result" id="out">
       <div class="item">
@@ -353,50 +358,93 @@
 
   <script>
     const DEFAULT_WORKER = 'https://hidden-glitter-26fd.miyako.workers.dev';
+    const STATE_KEY = 'sc_v3_state';
+    const SCHEME_LINE_RE = /^(https?|vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\//i;
     const $ = (id) => document.getElementById(id);
 
-    function storageGet(k) {
-      try { return localStorage.getItem(k); } catch (e) { return null; }
+    const supportsTextSecurity = typeof CSS !== 'undefined' &&
+      (CSS.supports('-webkit-text-security', 'disc') || CSS.supports('text-security', 'disc'));
+    if (!supportsTextSecurity) {
+      $('token').classList.remove('masked');
+      $('token').type = 'password';
     }
-    function storageSet(k, v) {
-      try { localStorage.setItem(k, v); } catch (e) {}
-    }
-    function storageRemove(k) {
+
+    ['subgen_worker', 'subgen_token', 'subgen_subs', 'subgen_skipCert',
+     'sc_v2_worker', 'sc_v2_token', 'sc_v2_subs', 'sc_v2_skipCert'].forEach((k) => {
       try { localStorage.removeItem(k); } catch (e) {}
-    }
+    });
+
     function isValidWorkerUrl(v) {
       return /^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\x21-\x7e]*)?$/i.test(String(v || '').trim());
     }
-
-    ['subgen_worker', 'subgen_token', 'subgen_subs', 'subgen_skipCert'].forEach(storageRemove);
-
-    function restoreState() {
-      const savedWorker = storageGet('sc_v2_worker');
-      $('worker').value = isValidWorkerUrl(savedWorker) ? savedWorker.trim() : DEFAULT_WORKER;
-
-      const savedToken = storageGet('sc_v2_token');
-      $('token').value = savedToken !== null ? savedToken : '';
-
-      const savedSubs = storageGet('sc_v2_subs');
-      $('subs').value = savedSubs !== null ? savedSubs : '';
-
-      $('skipCert').checked = storageGet('sc_v2_skipCert') === '1';
+    function isValidToken(v) {
+      return /^[\x21-\x7e]{0,128}$/.test(String(v || '').trim());
+    }
+    function isValidSubs(v) {
+      const lines = String(v || '').split(/[\r\n]+/).map((s) => s.trim()).filter(Boolean);
+      return lines.every((l) => SCHEME_LINE_RE.test(l));
     }
 
-    restoreState();
+    function loadSavedState() {
+      try {
+        const raw = localStorage.getItem(STATE_KEY);
+        if (!raw) return null;
+        const obj = JSON.parse(raw);
+        return obj && typeof obj === 'object' ? obj : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function saveState(obj) {
+      try {
+        localStorage.setItem(STATE_KEY, JSON.stringify(obj));
+      } catch (e) {}
+    }
+
+    function applyState() {
+      const s = loadSavedState() || {};
+      const w = isValidWorkerUrl(s.worker) ? s.worker.trim() : DEFAULT_WORKER;
+      const t = isValidToken(s.token) ? s.token.trim() : '';
+      const sub = isValidSubs(s.subs) ? s.subs : '';
+      const skip = s.skipCert === true;
+
+      $('worker').value = w;
+      $('token').value = t;
+      $('subs').value = sub;
+      $('skipCert').checked = skip;
+    }
+
+    function guardFields() {
+      const s = loadSavedState() || {};
+      if (!isValidWorkerUrl($('worker').value)) {
+        $('worker').value = isValidWorkerUrl(s.worker) ? s.worker.trim() : DEFAULT_WORKER;
+      }
+      if (!isValidToken($('token').value)) {
+        $('token').value = isValidToken(s.token) ? s.token.trim() : '';
+      }
+      if (!isValidSubs($('subs').value)) {
+        $('subs').value = isValidSubs(s.subs) ? s.subs : '';
+      }
+    }
+
+    applyState();
+    document.addEventListener('DOMContentLoaded', guardFields);
     window.addEventListener('pageshow', () => {
-      setTimeout(() => {
-        if (!isValidWorkerUrl($('worker').value)) {
-          $('worker').value = DEFAULT_WORKER;
-        }
-      }, 60);
+      guardFields();
+      setTimeout(guardFields, 60);
+      setTimeout(guardFields, 300);
     });
 
     let clashUrl = '';
 
     function toggleEye() {
       const el = $('token');
-      el.type = el.type === 'password' ? 'text' : 'password';
+      if (supportsTextSecurity) {
+        el.classList.toggle('masked');
+      } else {
+        el.type = el.type === 'password' ? 'text' : 'password';
+      }
     }
 
     function buildUrl(target, shortId, subs) {
@@ -422,16 +470,30 @@
       }
 
       const token = $('token').value.trim();
-      const subs = $('subs').value
+      if (!isValidToken(token)) {
+        alert('TOKEN 包含异常字符，请重新输入');
+        $('token').value = '';
+        return;
+      }
+
+      const rawSubs = $('subs').value;
+      const subs = rawSubs
         .split(/[\r\n]+/)
         .map((s) => s.trim())
         .filter(Boolean)
         .join('\n');
 
-      storageSet('sc_v2_worker', base);
-      storageSet('sc_v2_token', token);
-      storageSet('sc_v2_subs', $('subs').value);
-      storageSet('sc_v2_skipCert', $('skipCert').checked ? '1' : '0');
+      if (subs && !isValidSubs(subs)) {
+        alert('订阅或节点链接格式有误（每行需以 https://、vmess://、vless://、ss:// 等开头）');
+        return;
+      }
+
+      saveState({
+        worker: base,
+        token: token,
+        subs: subs,
+        skipCert: $('skipCert').checked
+      });
 
       const btn = $('genBtn');
       btn.disabled = true;
