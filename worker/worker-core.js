@@ -239,11 +239,12 @@ export default {
           sbConfig = patchSingBox(sbConfig, finalConfig) || sbConfig;
         }
         if (jmsUsage && Array.isArray(sbConfig.outbounds)) {
-          const remG = Math.max(0, (jmsUsage.total - jmsUsage.used) / 1e9).toFixed(1);
+          const used = jmsUsage.used;
+          const usedStr = used >= 1e9 ? `${(used / 1e9).toFixed(1)}G` : `${Math.round(used / 1e6)}MB`;
           const totG = (jmsUsage.total / 1e9).toFixed(0);
           sbConfig.outbounds.unshift({
             type: 'selector',
-            tag: `📊 ${remG}/${totG}G · ${jmsUsage.nextMonth}/${jmsUsage.nextDay}重置`,
+            tag: `📊 ${usedStr}/${totG}G · ${jmsUsage.nextMonth}/${jmsUsage.nextDay}重置`,
             outbounds: ['direct'],
             default: 'direct'
           });
