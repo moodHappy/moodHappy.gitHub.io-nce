@@ -1,6 +1,10 @@
 export default {
   async fetch(request, env) {
     const reqUrl = new URL(request.url);
+    if (reqUrl.pathname === '/favicon.ico') {
+      return new Response(null, { status: 204 });
+    }
+
     const token = reqUrl.searchParams.get('token') || '';
 
     if (env.TOKEN && token !== env.TOKEN) {
@@ -149,6 +153,9 @@ function splitHostPort(hp) {
 }
 function getProxyFingerprint(p) {
   return [p.type, String(p.server).toLowerCase(), p.port, p.uuid || p.password || p.token || '', p.network || '', (p['ws-opts'] && p['ws-opts'].path) || ''].join('|');
+}
+function isAndroidPackageName(val) {
+  return /^(com|org|net|io|cn|me|tv|app|dev|xyz)\.[a-z0-9_]+(\.[a-z0-9_]+)+$/i.test(val) && !/\.(exe|msi|dmg)$/i.test(val);
 }
 
 function yamlScalar(v) {
@@ -370,6 +377,7 @@ function parseLine(line) {
       p.tls = true;
       p.servername = cleanInvisible(d.sni || d.host || (!isIpAddress(server) ? server : ''));
       if (isTruthyParam(d.allowInsecure)) p['skip-cert-verify'] = true;
+      if (d.alpn) { const alpn = parseListParam(d.alpn); if (alpn.length) p.alpn = alpn; }
     }
     const net = cleanInvisible(d.net || 'tcp').toLowerCase();
     if (net === 'ws' || net === 'websocket') {
@@ -392,7 +400,10 @@ function parseLine(line) {
     if (q.get('flow') && p.network === 'tcp') p.flow = q.get('flow');
     if (hasTls) {
       p.servername = cleanInvisible(q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : ''));
-      p['client-fingerprint'] = normalizeClientFingerprint(q.get('fp'), sec === 'reality');
+      const fp = normalizeClientFingerprint(q.get('fp'), sec === 'reality');
+      if (fp) p['client-fingerprint'] = fp;
+      const alpn = parseListParam(safeDecode(q.get('alpn') || ''));
+      if (alpn.length) p.alpn = alpn;
       if (hasSkipCertParam(q)) p['skip-cert-verify'] = true;
       if (sec === 'reality') p['reality-opts'] = { 'public-key': cleanInvisible(q.get('pbk') || ''), 'short-id': cleanInvisible(q.get('sid') || '') };
     }
@@ -405,6 +416,8 @@ function parseLine(line) {
       password: u.password ? `${safeDecode(u.username)}:${safeDecode(u.password)}` : safeDecode(u.username),
       udp: true, sni: cleanInvisible(q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : ''))
     };
+    const alpn = parseListParam(safeDecode(q.get('alpn') || ''));
+    if (alpn.length) p.alpn = alpn;
     if (hasSkipCertParam(q)) p['skip-cert-verify'] = true;
     applyTransport(p, q.get('type') || 'tcp', q, server);
     return p;
@@ -417,6 +430,8 @@ function parseLine(line) {
       udp: true
     };
     if (q.get('sni')) p.sni = cleanInvisible(q.get('sni'));
+    const alpn = parseListParam(safeDecode(q.get('alpn') || ''));
+    if (alpn.length) p.alpn = alpn;
     if (hasSkipCertParam(q)) p['skip-cert-verify'] = true;
     return p;
   }
@@ -424,6 +439,13 @@ function parseLine(line) {
     const u = new URL(line), q = u.searchParams, server = stripBrackets(u.hostname), port = parsePort(u.port, 443);
     const p = { name: cleanInvisible(safeDecode(u.hash.slice(1))) || `${server}:${port}`, type: 'hysteria2', server, port, password: safeDecode(u.username) };
     if (q.get('sni')) p.sni = cleanInvisible(q.get('sni'));
+    const obfs = cleanInvisible(q.get('obfs') || '');
+    if (obfs && obfs !== 'none') {
+      p.obfs = obfs;
+      if (q.get('obfs-password')) p['obfs-password'] = safeDecode(q.get('obfs-password'));
+    }
+    const alpn = parseListParam(safeDecode(q.get('alpn') || ''));
+    if (alpn.length) p.alpn = alpn;
     if (hasSkipCertParam(q)) p['skip-cert-verify'] = true;
     return p;
   }
@@ -431,6 +453,10 @@ function parseLine(line) {
     const u = new URL(line), q = u.searchParams, server = stripBrackets(u.hostname), port = parsePort(u.port, 443);
     const p = { name: cleanInvisible(safeDecode(u.hash.slice(1))) || `${server}:${port}`, type: 'tuic', server, port, uuid: normalizeUuid(safeDecode(u.username)), password: safeDecode(u.password) };
     if (q.get('sni')) p.sni = cleanInvisible(q.get('sni'));
+    if (q.get('congestion_control')) p['congestion-controller'] = cleanInvisible(q.get('congestion_control'));
+    if (q.get('udp_relay_mode')) p['udp-relay-mode'] = cleanInvisible(q.get('udp_relay_mode'));
+    const alpn = parseListParam(safeDecode(q.get('alpn') || ''));
+    if (alpn.length) p.alpn = alpn;
     if (hasSkipCertParam(q)) p['skip-cert-verify'] = true;
     return p;
   }
@@ -561,13 +587,22 @@ function convertProxyToSb(p) {
   if (t === 'vless') return { type: 'vless', ...base, uuid: p.uuid, ...(p.flow ? { flow: p.flow } : {}), ...(buildTls() ? { tls: buildTls() } : {}), ...(buildTr() ? { transport: buildTr() } : {}) };
   if (t === 'trojan') return { type: 'trojan', ...base, password: p.password, tls: buildTls(true), ...(buildTr() ? { transport: buildTr() } : {}) };
   if (t === 'ss' || t === 'shadowsocks') return { type: 'shadowsocks', ...base, method: p.cipher, password: p.password };
-  if (t === 'hysteria2' || t === 'hy2') return { type: 'hysteria2', ...base, password: p.password, tls: buildTls(true) };
-  if (t === 'tuic') return { type: 'tuic', ...base, uuid: p.uuid || '', password: p.password || '', tls: buildTls(true) };
+  if (t === 'hysteria2' || t === 'hy2') {
+    const hy2 = { type: 'hysteria2', ...base, password: p.password, tls: buildTls(true) };
+    if (p.obfs && p.obfs !== 'none') hy2.obfs = { type: p.obfs, ...(p['obfs-password'] ? { password: p['obfs-password'] } : {}) };
+    return hy2;
+  }
+  if (t === 'tuic') {
+    const tuic = { type: 'tuic', ...base, uuid: p.uuid || '', password: p.password || '', tls: buildTls(true) };
+    if (p['congestion-controller']) tuic.congestion_control = p['congestion-controller'];
+    if (p['udp-relay-mode']) tuic.udp_relay_mode = p['udp-relay-mode'];
+    return tuic;
+  }
   if (t === 'anytls') return { type: 'anytls', ...base, password: p.password, tls: buildTls(true) };
   return null;
 }
 function mergeConsecutiveRules(rules) {
-  const mergeableKeys = ['domain', 'domain_suffix', 'domain_keyword', 'domain_regex', 'ip_cidr', 'process_name'];
+  const mergeableKeys = ['domain', 'domain_suffix', 'domain_keyword', 'domain_regex', 'ip_cidr', 'process_name', 'package_name'];
   const out = [];
   for (const r of rules) {
     const prev = out[out.length - 1];
@@ -698,8 +733,10 @@ async function buildSingBoxConfig(clashConfig) {
     else if (rt === 'IP-CIDR' || rt === 'IP-CIDR6') rawSbRules.push({ ip_cidr: [val], ...tObj });
     else if (rt === 'DST-PORT') { const ps = val.split('/').map(Number).filter(n => n > 0 && n <= 65535); if (ps.length) rawSbRules.push({ port: ps, ...tObj }); }
     else if (rt === 'NETWORK') rawSbRules.push({ network: val.toLowerCase(), ...tObj });
-    else if (rt === 'PROCESS-NAME') rawSbRules.push({ process_name: [val], ...tObj });
-    else if (rt === 'GEOIP') {
+    else if (rt === 'PROCESS-NAME') {
+      if (isAndroidPackageName(val)) rawSbRules.push({ package_name: [val], ...tObj });
+      else rawSbRules.push({ process_name: [val], ...tObj });
+    } else if (rt === 'GEOIP') {
       const c = val.toLowerCase();
       if (c === 'lan' || c === 'private') rawSbRules.push({ ip_is_private: true, ...tObj });
       else { ensureRs(`geoip-${c}`, 'sing-geoip', `geoip-${c}.srs`); rawSbRules.push({ rule_set: [`geoip-${c}`], ...tObj }); }
