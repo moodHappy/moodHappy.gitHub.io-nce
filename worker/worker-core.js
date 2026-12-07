@@ -20,6 +20,54 @@ async function makeShortId(text) {
     .join('');
 }
 
+async function fetchJmsUsage(subUrl) {
+  try {
+    const u = new URL(subUrl);
+    if (!/(^|\.)(jmssub\.net|justmysocks\d*\.net)$/i.test(u.hostname)) return null;
+    const service = u.searchParams.get('service');
+    const id = u.searchParams.get('id');
+    if (!service || !id) return null;
+
+    const api = `https://justmysocks6.net/members/getbwcounter.php?service=${encodeURIComponent(service)}&id=${encodeURIComponent(id)}`;
+    const r = await fetch(api, { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const total = Number(d.monthly_bw_limit_b || 0);
+    const used = Number(d.bw_counter_b || 0);
+    const resetDay = Number(d.bw_reset_day_of_month || 1);
+    if (!(total > 0)) return null;
+
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric'
+    }).formatToParts(new Date());
+    const curY = Number(parts.find(x => x.type === 'year').value);
+    const curM = Number(parts.find(x => x.type === 'month').value);
+    const curD = Number(parts.find(x => x.type === 'day').value);
+
+    let ny = curY, nm = curM;
+    if (curD >= resetDay) {
+      nm += 1;
+      if (nm > 12) { nm = 1; ny += 1; }
+    }
+    const maxDay = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+    const nd = Math.min(Math.max(1, resetDay), maxDay);
+    const expire = Math.floor(Date.UTC(ny, nm - 1, nd, 8, 0, 0) / 1000);
+
+    return {
+      used,
+      total,
+      nextMonth: nm,
+      nextDay: nd,
+      header: `upload=0; download=${used}; total=${total}; expire=${expire}`
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default {
   async fetch(request, env) {
     const reqUrl = new URL(request.url);
@@ -95,25 +143,34 @@ export default {
     try {
       const rawProxies = [];
       let subUserInfoHeader = '';
+      let jmsUsage = null;
 
       if (directLines.length) {
         rawProxies.push(...parseTextToProxies(directLines.join('\n')));
       }
 
       if (subUrls.length) {
-        const results = await Promise.all(
-          subUrls.map(async (u) => {
-            const r = await fetch(u, { headers: { 'User-Agent': 'FlClash/1.0 clash-meta' } });
-            if (!r.ok) throw new Error(`上游订阅返回 HTTP ${r.status}`);
-            const info = r.headers.get('subscription-userinfo');
-            const text = await r.text();
-            return { info, text };
-          })
-        );
+        const [results, usages] = await Promise.all([
+          Promise.all(
+            subUrls.map(async (u) => {
+              const r = await fetch(u, { headers: { 'User-Agent': 'FlClash/1.0 clash-meta' } });
+              if (!r.ok) throw new Error(`上游订阅返回 HTTP ${r.status}`);
+              const info = r.headers.get('subscription-userinfo');
+              const text = await r.text();
+              return { info, text };
+            })
+          ),
+          Promise.all(subUrls.map(u => fetchJmsUsage(u)))
+        ]);
 
         for (const item of results) {
           if (!subUserInfoHeader && item.info) subUserInfoHeader = item.info;
           rawProxies.push(...parseTextToProxies(item.text));
+        }
+
+        jmsUsage = usages.find(Boolean) || null;
+        if (!subUserInfoHeader && jmsUsage) {
+          subUserInfoHeader = jmsUsage.header;
         }
       }
 
@@ -179,6 +236,16 @@ export default {
         let sbConfig = await buildSingBoxConfig(finalConfig);
         if (typeof patchSingBox === 'function') {
           sbConfig = patchSingBox(sbConfig, finalConfig) || sbConfig;
+        }
+        if (jmsUsage && Array.isArray(sbConfig.outbounds)) {
+          const remG = Math.max(0, (jmsUsage.total - jmsUsage.used) / 1e9).toFixed(1);
+          const totG = (jmsUsage.total / 1e9).toFixed(0);
+          sbConfig.outbounds.push({
+            type: 'selector',
+            tag: `📊 余量 ${remG}/${totG}G · ${jmsUsage.nextMonth}月${jmsUsage.nextDay}日重置`,
+            outbounds: ['direct'],
+            default: 'direct'
+          });
         }
         respHeaders.set('content-type', 'application/json; charset=utf-8');
         return new Response(JSON.stringify(sbConfig, null, 2), { status: 200, headers: respHeaders });
