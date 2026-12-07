@@ -240,9 +240,9 @@ export default {
         if (jmsUsage && Array.isArray(sbConfig.outbounds)) {
           const remG = Math.max(0, (jmsUsage.total - jmsUsage.used) / 1e9).toFixed(1);
           const totG = (jmsUsage.total / 1e9).toFixed(0);
-          sbConfig.outbounds.push({
+          sbConfig.outbounds.unshift({
             type: 'selector',
-            tag: `📊 余量 ${remG}/${totG}G · ${jmsUsage.nextMonth}月${jmsUsage.nextDay}日重置`,
+            tag: `📊 ${remG}/${totG}G · ${jmsUsage.nextMonth}/${jmsUsage.nextDay}重置`,
             outbounds: ['direct'],
             default: 'direct'
           });
