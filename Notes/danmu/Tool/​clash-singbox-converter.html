@@ -26,6 +26,9 @@
         inset 0 -1px 1px rgba(255, 255, 255, 0.4);
     }
     * { box-sizing: border-box; }
+    html, body {
+      touch-action: manipulation;
+    }
     body {
       margin: 0;
       min-height: 100vh;
@@ -51,6 +54,8 @@
     .wrap {
       max-width: 540px;
       margin: 0 auto;
+      position: relative;
+      z-index: 1;
     }
     .card {
       background: var(--glass-bg);
@@ -107,6 +112,7 @@
       font-family: inherit;
       line-height: 1.5;
       outline: none;
+      touch-action: manipulation;
       box-shadow:
         inset 0 1px 2px rgba(15, 23, 42, 0.03),
         0 1px 0 rgba(255, 255, 255, 0.7);
@@ -146,6 +152,7 @@
       align-items: center;
       justify-content: center;
       border-radius: 999px;
+      touch-action: manipulation;
       transition: background 0.15s ease, color 0.15s ease;
     }
     .eye-btn:hover {
@@ -173,6 +180,7 @@
       cursor: pointer;
       user-select: none;
       margin: 0;
+      touch-action: manipulation;
     }
     .switch input {
       margin: 0;
@@ -190,14 +198,16 @@
       font-size: 13.5px;
       font-weight: 600;
       cursor: pointer;
-      transition: transform 0.12s ease, box-shadow 0.18s ease, background 0.18s ease, opacity 0.18s ease;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      transition: opacity 0.15s ease, box-shadow 0.18s ease, background 0.18s ease;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       text-decoration: none;
       white-space: nowrap;
     }
-    .btn:active { transform: scale(0.97); }
+    .btn:active { opacity: 0.84; }
     .btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-primary {
       background: linear-gradient(180deg, #1b88ff 0%, var(--accent) 100%);
@@ -237,8 +247,8 @@
       animation: fadeIn 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
     @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(6px) scale(0.99); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
     }
     .item {
       padding: 18px 0;
@@ -304,7 +314,7 @@
           <label for="token">访问密码（TOKEN）</label>
           <div class="input-wrap has-eye">
             <input id="token" name="w_key_x" type="text" class="masked" placeholder="请输入 TOKEN" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-            <button class="eye-btn" type="button" onclick="toggleEye()" aria-label="显示或隐藏密码">
+            <button class="eye-btn" id="eyeBtn" type="button" aria-label="显示或隐藏密码">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                 <circle cx="12" cy="12" r="3"></circle>
@@ -323,7 +333,7 @@
             <input id="skipCert" name="w_skip_x" type="checkbox" autocomplete="off">
             <span>跳过 TLS 证书校验</span>
           </label>
-          <button class="btn btn-primary" id="genBtn" type="button" onclick="gen()">生成订阅链接</button>
+          <button class="btn btn-primary" id="genBtn" type="button">生成订阅链接</button>
         </div>
       </div>
     </div>
@@ -336,8 +346,8 @@
         </div>
         <div class="url-box" id="clashOut"></div>
         <div class="btn-row">
-          <button class="btn btn-ghost" type="button" onclick="copyText('clashOut', this)">复制链接</button>
-          <button class="btn btn-ghost" type="button" onclick="importClash()">一键导入 FlClash</button>
+          <button class="btn btn-ghost" id="copyClashBtn" type="button">复制链接</button>
+          <button class="btn btn-ghost" id="importClashBtn" type="button">一键导入 FlClash</button>
           <a class="btn btn-ghost" id="clashOpen" href="#" target="_blank" rel="noopener">预览</a>
         </div>
       </div>
@@ -349,7 +359,7 @@
         </div>
         <div class="url-box" id="sbOut"></div>
         <div class="btn-row">
-          <button class="btn btn-ghost" type="button" onclick="copyText('sbOut', this)">复制链接</button>
+          <button class="btn btn-ghost" id="copySbBtn" type="button">复制链接</button>
           <a class="btn btn-ghost" id="sbOpen" href="#" target="_blank" rel="noopener">预览</a>
         </div>
       </div>
@@ -357,217 +367,243 @@
   </div>
 
   <script>
-    const DEFAULT_WORKER = 'https://hidden-glitter-26fd.miyako.workers.dev';
-    const STATE_KEY = 'sc_v3_state';
-    const SCHEME_LINE_RE = /^(https?|vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\//i;
-    const $ = (id) => document.getElementById(id);
+    (function () {
+      const DEFAULT_WORKER = 'https://hidden-glitter-26fd.miyako.workers.dev';
+      const STATE_KEY = 'sc_v3_state';
+      const SCHEME_LINE_RE = /^(https?|vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\//i;
+      const $ = (id) => document.getElementById(id);
 
-    const supportsTextSecurity = typeof CSS !== 'undefined' &&
-      (CSS.supports('-webkit-text-security', 'disc') || CSS.supports('text-security', 'disc'));
-    if (!supportsTextSecurity) {
-      $('token').classList.remove('masked');
-      $('token').type = 'password';
-    }
-
-    ['subgen_worker', 'subgen_token', 'subgen_subs', 'subgen_skipCert',
-     'sc_v2_worker', 'sc_v2_token', 'sc_v2_subs', 'sc_v2_skipCert'].forEach((k) => {
-      try { localStorage.removeItem(k); } catch (e) {}
-    });
-
-    function isValidWorkerUrl(v) {
-      return /^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\x21-\x7e]*)?$/i.test(String(v || '').trim());
-    }
-    function isValidToken(v) {
-      return /^[\x21-\x7e]{0,128}$/.test(String(v || '').trim());
-    }
-    function isValidSubs(v) {
-      const lines = String(v || '').split(/[\r\n]+/).map((s) => s.trim()).filter(Boolean);
-      return lines.every((l) => SCHEME_LINE_RE.test(l));
-    }
-
-    function loadSavedState() {
-      try {
-        const raw = localStorage.getItem(STATE_KEY);
-        if (!raw) return null;
-        const obj = JSON.parse(raw);
-        return obj && typeof obj === 'object' ? obj : null;
-      } catch (e) {
-        return null;
-      }
-    }
-
-    function saveState(obj) {
-      try {
-        localStorage.setItem(STATE_KEY, JSON.stringify(obj));
-      } catch (e) {}
-    }
-
-    function applyState() {
-      const s = loadSavedState() || {};
-      const w = isValidWorkerUrl(s.worker) ? s.worker.trim() : DEFAULT_WORKER;
-      const t = isValidToken(s.token) ? s.token.trim() : '';
-      const sub = isValidSubs(s.subs) ? s.subs : '';
-      const skip = s.skipCert === true;
-
-      $('worker').value = w;
-      $('token').value = t;
-      $('subs').value = sub;
-      $('skipCert').checked = skip;
-    }
-
-    function guardFields() {
-      const s = loadSavedState() || {};
-      if (!isValidWorkerUrl($('worker').value)) {
-        $('worker').value = isValidWorkerUrl(s.worker) ? s.worker.trim() : DEFAULT_WORKER;
-      }
-      if (!isValidToken($('token').value)) {
-        $('token').value = isValidToken(s.token) ? s.token.trim() : '';
-      }
-      if (!isValidSubs($('subs').value)) {
-        $('subs').value = isValidSubs(s.subs) ? s.subs : '';
-      }
-    }
-
-    applyState();
-    document.addEventListener('DOMContentLoaded', guardFields);
-    window.addEventListener('pageshow', () => {
-      guardFields();
-      setTimeout(guardFields, 60);
-      setTimeout(guardFields, 300);
-    });
-
-    let clashUrl = '';
-
-    function toggleEye() {
-      const el = $('token');
-      if (supportsTextSecurity) {
-        el.classList.toggle('masked');
-      } else {
-        el.type = el.type === 'password' ? 'text' : 'password';
-      }
-    }
-
-    function buildUrl(target, shortId, subs) {
-      const base = $('worker').value.trim().replace(/\/+$/, '');
-      const token = $('token').value.trim();
-      const params = new URLSearchParams();
-      if (token) params.set('token', token);
-      params.set('target', target);
-      if ($('skipCert').checked) params.set('skipCert', '1');
-      if (shortId) {
-        return `${base}/s/${shortId}?${params.toString()}`;
-      }
-      if (subs) params.set('url', subs);
-      return `${base}/?${params.toString()}`;
-    }
-
-    async function gen() {
-      const base = $('worker').value.trim().replace(/\/+$/, '');
-      if (!isValidWorkerUrl(base)) {
-        alert('请填写有效的 Worker 地址（以 https:// 开头）');
-        $('worker').value = DEFAULT_WORKER;
-        return;
+      const supportsTextSecurity = typeof CSS !== 'undefined' &&
+        (CSS.supports('-webkit-text-security', 'disc') || CSS.supports('text-security', 'disc'));
+      if (!supportsTextSecurity) {
+        $('token').classList.remove('masked');
+        $('token').type = 'password';
       }
 
-      const token = $('token').value.trim();
-      if (!isValidToken(token)) {
-        alert('TOKEN 包含异常字符，请重新输入');
-        $('token').value = '';
-        return;
-      }
-
-      const rawSubs = $('subs').value;
-      const subs = rawSubs
-        .split(/[\r\n]+/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .join('\n');
-
-      if (subs && !isValidSubs(subs)) {
-        alert('订阅或节点链接格式有误（每行需以 https://、vmess://、vless://、ss:// 等开头）');
-        return;
-      }
-
-      saveState({
-        worker: base,
-        token: token,
-        subs: subs,
-        skipCert: $('skipCert').checked
+      ['subgen_worker', 'subgen_token', 'subgen_subs', 'subgen_skipCert',
+       'sc_v2_worker', 'sc_v2_token', 'sc_v2_subs', 'sc_v2_skipCert'].forEach((k) => {
+        try { localStorage.removeItem(k); } catch (e) {}
       });
 
-      const btn = $('genBtn');
-      btn.disabled = true;
-      btn.textContent = '生成中...';
+      function isValidWorkerUrl(v) {
+        return /^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\x21-\x7e]*)?$/i.test(String(v || '').trim());
+      }
+      function isValidToken(v) {
+        return /^[\x21-\x7e]{0,128}$/.test(String(v || '').trim());
+      }
+      function isValidSubs(v) {
+        const lines = String(v || '').split(/[\r\n]+/).map((s) => s.trim()).filter(Boolean);
+        return lines.every((l) => SCHEME_LINE_RE.test(l));
+      }
 
-      let shortId = '';
-      if (subs) {
+      function loadSavedState() {
+        try {
+          const raw = localStorage.getItem(STATE_KEY);
+          if (!raw) return null;
+          const obj = JSON.parse(raw);
+          return obj && typeof obj === 'object' ? obj : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function saveState(obj) {
+        try {
+          localStorage.setItem(STATE_KEY, JSON.stringify(obj));
+        } catch (e) {}
+      }
+
+      function applyState() {
+        const s = loadSavedState() || {};
+        $('worker').value = isValidWorkerUrl(s.worker) ? s.worker.trim() : DEFAULT_WORKER;
+        $('token').value = isValidToken(s.token) ? s.token.trim() : '';
+        $('subs').value = isValidSubs(s.subs) ? s.subs : '';
+        $('skipCert').checked = s.skipCert === true;
+      }
+
+      function guardFields() {
+        const s = loadSavedState() || {};
+        const active = document.activeElement;
+        if (active !== $('worker') && !isValidWorkerUrl($('worker').value)) {
+          $('worker').value = isValidWorkerUrl(s.worker) ? s.worker.trim() : DEFAULT_WORKER;
+        }
+        if (active !== $('token') && !isValidToken($('token').value)) {
+          $('token').value = isValidToken(s.token) ? s.token.trim() : '';
+        }
+        if (active !== $('subs') && !isValidSubs($('subs').value)) {
+          $('subs').value = isValidSubs(s.subs) ? s.subs : '';
+        }
+      }
+
+      applyState();
+      document.addEventListener('DOMContentLoaded', guardFields);
+      window.addEventListener('pageshow', () => {
+        guardFields();
+        setTimeout(guardFields, 60);
+        setTimeout(guardFields, 300);
+        setTimeout(guardFields, 1000);
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) guardFields();
+      });
+
+      let clashUrl = '';
+      let isGenerating = false;
+
+      function toggleEye() {
+        const el = $('token');
+        if (supportsTextSecurity) {
+          el.classList.toggle('masked');
+        } else {
+          el.type = el.type === 'password' ? 'text' : 'password';
+        }
+      }
+
+      function buildUrl(target, shortId, subs) {
+        const base = $('worker').value.trim().replace(/\/+$/, '');
+        const token = $('token').value.trim();
+        const params = new URLSearchParams();
+        if (token) params.set('token', token);
+        params.set('target', target);
+        if ($('skipCert').checked) params.set('skipCert', '1');
+        if (shortId) {
+          return `${base}/s/${shortId}?${params.toString()}`;
+        }
+        if (subs) params.set('url', subs);
+        return `${base}/?${params.toString()}`;
+      }
+
+      async function fetchShortId(base, token, subs) {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
         try {
           const r = await fetch(`${base}/short`, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-            body: JSON.stringify({ token, url: subs })
+            body: JSON.stringify({ token, url: subs }),
+            signal: ctrl ? ctrl.signal : undefined
           });
-          if (r.status === 401) {
+          if (r.status === 401) return { authError: true, id: '' };
+          if (r.ok) {
+            const data = await r.json();
+            return { authError: false, id: (data && data.id) || '' };
+          }
+        } catch (e) {
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+        return { authError: false, id: '' };
+      }
+
+      async function gen() {
+        if (isGenerating) return;
+        guardFields();
+
+        const base = $('worker').value.trim().replace(/\/+$/, '');
+        if (!isValidWorkerUrl(base)) {
+          alert('请填写有效的 Worker 地址（以 https:// 开头）');
+          $('worker').value = DEFAULT_WORKER;
+          return;
+        }
+
+        const token = $('token').value.trim();
+        if (!isValidToken(token)) {
+          alert('TOKEN 包含异常字符，请重新输入');
+          $('token').value = '';
+          return;
+        }
+
+        const subs = $('subs').value
+          .split(/[\r\n]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .join('\n');
+
+        if (subs && !isValidSubs(subs)) {
+          alert('订阅或节点链接格式有误（每行需以 https://、vmess://、vless://、ss:// 等开头）');
+          return;
+        }
+
+        saveState({
+          worker: base,
+          token: token,
+          subs: subs,
+          skipCert: $('skipCert').checked
+        });
+
+        const btn = $('genBtn');
+        isGenerating = true;
+        btn.disabled = true;
+        btn.textContent = '生成中...';
+
+        let shortId = '';
+        if (subs) {
+          const res = await fetchShortId(base, token, subs);
+          if (res.authError) {
             alert('访问密码（TOKEN）错误');
+            isGenerating = false;
             btn.disabled = false;
             btn.textContent = '生成订阅链接';
             return;
           }
-          if (r.ok) {
-            const data = await r.json();
-            if (data && data.id) shortId = data.id;
-          }
-        } catch (e) {}
+          shortId = res.id;
+        }
+
+        isGenerating = false;
+        btn.disabled = false;
+        btn.textContent = '生成订阅链接';
+
+        clashUrl = buildUrl('clash', shortId, subs);
+        const sbUrl = buildUrl('singbox', shortId, subs);
+
+        $('clashOut').textContent = clashUrl;
+        $('sbOut').textContent = sbUrl;
+        $('clashOpen').href = clashUrl;
+        $('sbOpen').href = sbUrl;
+        $('out').style.display = 'block';
+        $('out').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
 
-      btn.disabled = false;
-      btn.textContent = '生成订阅链接';
+      function copyText(id, btn) {
+        const text = $(id).textContent;
+        const done = () => {
+          const old = btn.textContent;
+          btn.textContent = '已复制 ✓';
+          btn.style.color = 'var(--ok)';
+          setTimeout(() => {
+            btn.textContent = old;
+            btn.style.color = '';
+          }, 1400);
+        };
 
-      clashUrl = buildUrl('clash', shortId, subs);
-      const sbUrl = buildUrl('singbox', shortId, subs);
-
-      $('clashOut').textContent = clashUrl;
-      $('sbOut').textContent = sbUrl;
-      $('clashOpen').href = clashUrl;
-      $('sbOpen').href = sbUrl;
-      $('out').style.display = 'block';
-    }
-
-    function copyText(id, btn) {
-      const text = $(id).textContent;
-      const done = () => {
-        const old = btn.textContent;
-        btn.textContent = '已复制 ✓';
-        btn.style.color = 'var(--ok)';
-        setTimeout(() => {
-          btn.textContent = old;
-          btn.style.color = '';
-        }, 1400);
-      };
-
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
-      } else {
-        fallbackCopy(text, done);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+        } else {
+          fallbackCopy(text, done);
+        }
       }
-    }
 
-    function fallbackCopy(text, cb) {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); cb(); } catch (e) {}
-      document.body.removeChild(ta);
-    }
-
-    function importClash() {
-      if (clashUrl) {
-        location.href = 'clash://install-config?url=' + encodeURIComponent(clashUrl);
+      function fallbackCopy(text, cb) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); cb(); } catch (e) {}
+        document.body.removeChild(ta);
       }
-    }
+
+      $('eyeBtn').addEventListener('click', toggleEye);
+      $('genBtn').addEventListener('click', gen);
+      $('copyClashBtn').addEventListener('click', () => copyText('clashOut', $('copyClashBtn')));
+      $('copySbBtn').addEventListener('click', () => copyText('sbOut', $('copySbBtn')));
+      $('importClashBtn').addEventListener('click', () => {
+        if (clashUrl) {
+          location.href = 'clash://install-config?url=' + encodeURIComponent(clashUrl);
+        }
+      });
+    })();
   </script>
 </body>
 </html>
