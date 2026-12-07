@@ -55,13 +55,14 @@ async function fetchJmsUsage(subUrl) {
     const maxDay = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
     const nd = Math.min(Math.max(1, resetDay), maxDay);
     const expire = Math.floor(Date.UTC(ny, nm - 1, nd, 8, 0, 0) / 1000);
+    const scale = 1.073741824;
 
     return {
       used,
       total,
       nextMonth: nm,
       nextDay: nd,
-      header: `upload=0; download=${used}; total=${total}; expire=${expire}`
+      header: `upload=0; download=${Math.round(used * scale)}; total=${Math.round(total * scale)}; expire=${expire}`
     };
   } catch {
     return null;
