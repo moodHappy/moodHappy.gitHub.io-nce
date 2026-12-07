@@ -1,5 +1,24 @@
 const NODE_LINK_RE = /^(vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\//i;
 const INFO_NODE_RE = /(官网|网址|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|expire|traffic)/i;
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type'
+};
+
+function jsonCors(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', ...CORS_HEADERS }
+  });
+}
+
+async function makeShortId(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf).slice(0, 4))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 export default {
   async fetch(request, env) {
@@ -8,13 +27,55 @@ export default {
       return new Response(null, { status: 204 });
     }
 
-    const token = reqUrl.searchParams.get('token') || '';
+    if (request.method === 'OPTIONS' && reqUrl.pathname === '/short') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
 
+    if (request.method === 'POST' && reqUrl.pathname === '/short') {
+      try {
+        const body = JSON.parse(await request.text() || '{}');
+        if (env.TOKEN && (body.token || '') !== env.TOKEN) {
+          return jsonCors({ ok: false, error: 'Invalid token' }, 401);
+        }
+        if (!env.SUB_KV) {
+          return jsonCors({ ok: false, error: 'KV not bound' }, 501);
+        }
+        const raw = String(body.url || '').trim();
+        if (!raw) {
+          return jsonCors({ ok: false, error: 'Empty url' }, 400);
+        }
+        const id = await makeShortId(raw);
+        const key = 's:' + id;
+        const existing = await env.SUB_KV.get(key);
+        if (existing !== raw) {
+          await env.SUB_KV.put(key, raw);
+        }
+        return jsonCors({ ok: true, id });
+      } catch (e) {
+        return jsonCors({ ok: false, error: e.message }, 400);
+      }
+    }
+
+    const token = reqUrl.searchParams.get('token') || '';
     if (env.TOKEN && token !== env.TOKEN) {
       return new Response('Unauthorized: Invalid token', { status: 401 });
     }
 
-    const rawSubParam = reqUrl.searchParams.get('url') || env.SUB_URL || '';
+    let rawSubParam = reqUrl.searchParams.get('url') || '';
+    const shortMatch = reqUrl.pathname.match(/^\/s\/([a-zA-Z0-9_-]+)$/);
+    if (shortMatch) {
+      if (!env.SUB_KV) {
+        return new Response('KV not configured', { status: 500 });
+      }
+      const kvVal = await env.SUB_KV.get('s:' + shortMatch[1]);
+      if (!kvVal) {
+        return new Response('Short link not found', { status: 404 });
+      }
+      rawSubParam = kvVal;
+    } else if (!rawSubParam) {
+      rawSubParam = env.SUB_URL || '';
+    }
+
     const entries = String(rawSubParam)
       .split(/[\r\n]+/)
       .flatMap(l => l.split(/\|(?=(?:https?|vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\/)/i))
