@@ -3,7 +3,7 @@
 # **NCE Notes**  
 ## **目录**
 
-[背单词缓存](https://github.com/moodHappy/moodHappy.gitHub.io-nce/blob/main/config/gt_dict_sync.json)
+[config](https://github.com/moodHappy/moodHappy.gitHub.io-nce/tree/main/config)
 
 [CW.md](https://github.com/moodHappy/moodHappy.gitHub.io-nce/blob/main/Fiction%2FCW.md
 )
