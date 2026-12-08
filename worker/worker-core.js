@@ -1,3 +1,19 @@
+/**
+ * ============================================================================
+ * 以后维护速查（改哪里看这里）：
+ *   1. sing-box 语法淘汰 / 大版本升级（DNS、TUN、路由、rule_set、http_clients）
+ *      -> 直接搜索并修改：buildSingBoxConfig()
+ *   2. sing-box 某个代理协议字段变更（vless / hysteria2 / tuic / anytls / transport 等）
+ *      -> 直接搜索并修改：convertProxyToSb()
+ *   3. 机场节点链接解析新增或修复（vmess://、vless://、anytls:// 等）
+ *      -> 直接搜索并修改：parseLine()
+ *   4. Clash .mrs 规则转 sing-box .srs 的 URL 映射规则变更
+ *      -> 直接搜索并修改：mapKnownRuleProviderUrlToSrs()
+ *   5. FlClash / Mihomo 的策略组、图标、分流规则、广告拦截
+ *      -> 不在这个文件里，去改另一份 main(config) 覆写脚本
+ * ============================================================================
+ */
+
 const NODE_LINK_RE = /^(vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\//i;
 const INFO_NODE_RE = /(官网|网址|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|expire|traffic)/i;
 const CORS_HEADERS = {
@@ -20,6 +36,7 @@ async function makeShortId(text) {
     .join('');
 }
 
+// 【可选修改】JustMySocks 流量接口与重置时间计算
 async function fetchJmsUsage(subUrl) {
   try {
     const u = new URL(subUrl);
@@ -231,6 +248,7 @@ export default {
           { name: '自动选择', type: 'url-test', proxies: [...allNames] }
         ]
       };
+      // 调用外部 main(config) 覆写脚本生成最终 Clash 配置
       const finalConfig = main(baseConfig);
 
       const respHeaders = new Headers();
@@ -239,9 +257,11 @@ export default {
 
       if (target === 'singbox') {
         let sbConfig = await buildSingBoxConfig(finalConfig);
+        // 预留的本地补丁钩子：如果在同一打包文件里定义了 patchSingBox(sbConfig, finalConfig)，会自动执行
         if (typeof patchSingBox === 'function') {
           sbConfig = patchSingBox(sbConfig, finalConfig) || sbConfig;
         }
+        // 在 outbounds 顶部插入 JustMySocks 流量与重置时间展示条
         if (jmsUsage && Array.isArray(sbConfig.outbounds)) {
           const used = jmsUsage.used;
           const usedStr = used >= 1e9 ? `${(used / 1e9).toFixed(1)}G` : `${Math.round(used / 1e6)}MB`;
@@ -524,6 +544,7 @@ function applyTransport(p, netRaw, q, server) {
   }
 }
 
+// 【协议解析入口】未来新增机场协议（如新协议链接）或修改链接参数解析时改这里
 function parseLine(line) {
   if (line.startsWith('vmess://')) {
     const body = line.slice(8).trim();
@@ -673,6 +694,8 @@ function clashRegexToJs(pattern) {
   src = src.replace(/\(\?[msu-]+\)/g, '');
   try { return new RegExp(src, flags); } catch { return null; }
 }
+
+// 【规则集地址转换】Clash .mrs 规则链接自动转 sing-box .srs（规则源仓库改路径时改这里）
 function mapKnownRuleProviderUrlToSrs(url) {
   const u = String(url || '').trim();
   if (!u) return null;
@@ -719,6 +742,8 @@ function parseClashRuleTextToInlineRules(text, behavior = 'classical') {
   if (ip_cidr.length) rules.push({ ip_cidr });
   return { rules, hasDomain: !!(domain.length || domain_suffix.length || domain_keyword.length), hasIp: !!ip_cidr.length };
 }
+
+// 【sing-box 节点字段修改处】sing-box 淘汰或变更具体代理协议字段（tls/utls/reality/transport/hy2/tuic 等）时改这里
 function convertProxyToSb(p) {
   const t = String(p.type || '').toLowerCase();
   const base = { tag: p.name, server: p.server, server_port: Number(p.port) };
@@ -781,6 +806,7 @@ function mergeConsecutiveRules(rules) {
   return out;
 }
 
+// 【sing-box 核心配置生成处】以后 sing-box 新版本废弃旧语法（DNS/TUN/路由/rule_set/http_clients）主要改这个函数
 async function buildSingBoxConfig(clashConfig) {
   const sbNodes = [], validNodeTags = new Set();
   for (const p of (clashConfig.proxies || [])) {
@@ -873,6 +899,7 @@ async function buildSingBoxConfig(clashConfig) {
       : { action: 'route', outbound: mainSelectorTag };
   };
 
+  // sing-box 1.11+ 路由嗅探与 DNS 劫持规则（格式变化时改这里）
   const rawSbRules = [{ action: 'sniff' }, { protocol: 'dns', action: 'hijack-dns' }];
   let finalOut = mainSelectorTag, finalReject = false;
   for (const rawRule of (clashConfig.rules || [])) {
@@ -925,6 +952,7 @@ async function buildSingBoxConfig(clashConfig) {
   if (usedClients.has('direct-http')) httpClients.push({ tag: 'direct-http' });
   if (usedClients.has('proxy-http')) httpClients.push({ tag: 'proxy-http', detour: mainSelectorTag });
 
+  // 【sing-box 最终模板骨架】DNS、TUN 入站、路由全局字段有变动时直接改下面这个返回对象
   return {
     log: { level: 'warn', timestamp: true },
     ...(httpClients.length ? { http_clients: httpClients } : {}),
