@@ -20,6 +20,60 @@ async function makeShortId(text) {
     .join('');
 }
 
+function extractSingBoxVersion(ua, reqUrl) {
+  const override = cleanInvisible(reqUrl.searchParams.get('sbVer') || '');
+  if (override) return override.replace(/^v/i, '');
+  const s = String(ua || '');
+  const m1 = s.match(/sing-box[\s/]+v?(\d+\.\d+(?:\.\d+)?(?:-[a-zA-Z0-9.]+)?)/i);
+  if (m1) return m1[1];
+  const m2 = s.match(/\b(?:sfa|sfi|sfm)\/v?(\d+\.\d+(?:\.\d+)?)/i);
+  return m2 ? m2[1] : '';
+}
+
+async function applyRemoteSingBoxPatch(sbConfig, clashConfig, ctx, env) {
+  const hasBinding = Boolean(env && env.SB_PATCH && typeof env.SB_PATCH.fetch === 'function');
+  const patchUrl = env && env.PATCH_URL ? String(env.PATCH_URL).trim() : '';
+  if (!hasBinding && !patchUrl) {
+    return { config: sbConfig, status: 'none' };
+  }
+
+  const headers = { 'content-type': 'application/json; charset=utf-8' };
+  if (env && env.PATCH_TOKEN) {
+    headers['authorization'] = `Bearer ${env.PATCH_TOKEN}`;
+  }
+
+  const payload = JSON.stringify({ sbConfig, clashConfig, ctx });
+  const init = {
+    method: 'POST',
+    headers,
+    body: payload,
+    signal: AbortSignal.timeout(3000)
+  };
+
+  try {
+    const resp = hasBinding
+      ? await env.SB_PATCH.fetch('https://sb-patch.internal/patch', init)
+      : await fetch(patchUrl, init);
+
+    if (!resp.ok) {
+      return { config: sbConfig, status: `fallback:http_${resp.status}` };
+    }
+
+    const data = await resp.json();
+    const patched = (data && typeof data === 'object' && data.sbConfig && typeof data.sbConfig === 'object')
+      ? data.sbConfig
+      : data;
+
+    if (!patched || typeof patched !== 'object' || !Array.isArray(patched.outbounds) || !patched.route) {
+      return { config: sbConfig, status: 'fallback:invalid_payload' };
+    }
+
+    return { config: patched, status: hasBinding ? 'remote:binding' : 'remote:url' };
+  } catch (err) {
+    return { config: sbConfig, status: `fallback:${err && err.name ? err.name : 'error'}` };
+  }
+}
+
 async function fetchJmsUsage(subUrl) {
   try {
     const u = new URL(subUrl);
@@ -134,7 +188,8 @@ export default {
     const subUrls = entries.filter(s => /^https?:\/\//i.test(s));
     const directLines = entries.filter(s => NODE_LINK_RE.test(s));
 
-    const ua = (request.headers.get('user-agent') || '').toLowerCase();
+    const rawUa = request.headers.get('user-agent') || '';
+    const ua = rawUa.toLowerCase();
     let target = (reqUrl.searchParams.get('target') || '').toLowerCase();
     if (target !== 'singbox' && target !== 'clash') {
       target = /sing-box|sfa|sfm|sfi/.test(ua) ? 'singbox' : 'clash';
@@ -239,9 +294,7 @@ export default {
 
       if (target === 'singbox') {
         let sbConfig = await buildSingBoxConfig(finalConfig);
-        if (typeof patchSingBox === 'function') {
-          sbConfig = patchSingBox(sbConfig, finalConfig) || sbConfig;
-        }
+
         if (jmsUsage && Array.isArray(sbConfig.outbounds)) {
           const used = jmsUsage.used;
           const usedStr = used >= 1e9 ? `${(used / 1e9).toFixed(1)}G` : `${Math.round(used / 1e6)}MB`;
@@ -253,6 +306,48 @@ export default {
             default: 'direct'
           });
         }
+
+        const safeQuery = {};
+        for (const [k, v] of reqUrl.searchParams.entries()) {
+          if (k !== 'token') safeQuery[k] = v;
+        }
+        const patchCtx = {
+          ua,
+          rawUa,
+          sbVersion: extractSingBoxVersion(rawUa, reqUrl),
+          skipCert: forceSkipCert,
+          query: safeQuery,
+          jmsUsage: jmsUsage
+            ? {
+                used: jmsUsage.used,
+                total: jmsUsage.total,
+                nextMonth: jmsUsage.nextMonth,
+                nextDay: jmsUsage.nextDay
+              }
+            : null
+        };
+
+        let patchStatus = 'none';
+        if (reqUrl.searchParams.get('noPatch') === '1') {
+          patchStatus = 'skipped';
+        } else {
+          if (typeof patchSingBox === 'function') {
+            try {
+              const localPatched = patchSingBox(sbConfig, finalConfig, patchCtx);
+              if (localPatched && typeof localPatched === 'object') {
+                sbConfig = localPatched;
+                patchStatus = 'local';
+              }
+            } catch {}
+          }
+          const remoteRes = await applyRemoteSingBoxPatch(sbConfig, finalConfig, patchCtx, env);
+          sbConfig = remoteRes.config;
+          if (remoteRes.status !== 'none') {
+            patchStatus = patchStatus === 'local' ? `local+${remoteRes.status}` : remoteRes.status;
+          }
+        }
+
+        respHeaders.set('x-singbox-patch', patchStatus);
         respHeaders.set('content-type', 'application/json; charset=utf-8');
         return new Response(JSON.stringify(sbConfig, null, 2), { status: 200, headers: respHeaders });
       } else {
