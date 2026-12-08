@@ -4,7 +4,7 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.0
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.1 (Pixel/Android Ready)
   //
   // Group Order:
   //   1. 节点选择
@@ -18,13 +18,14 @@ const main = (config) => {
   //   9. FluxDown      (Default -> 自动选择)
   //  10. Instagram     (Default -> 香港)
   //  11. Google Photos (Default -> 日本)
-  //  12. 美国
-  //  13. 日本
-  //  14. 香港
-  //  15. 台湾
-  //  16. 新加坡
-  //  17. 广告拦截      (Default -> REJECT)
-  //  18. 国内直连      (Default -> DIRECT)
+  //  12. Chrome        (Default -> 自动选择)
+  //  13. 美国
+  //  14. 日本
+  //  15. 香港
+  //  16. 台湾
+  //  17. 新加坡
+  //  18. 广告拦截      (Default -> REJECT)
+  //  19. 国内直连      (Default -> DIRECT)
   // ================================================================
 
 
@@ -48,7 +49,7 @@ const main = (config) => {
 
   config["ipv6"] = false;
 
-  // Required for mobile/desktop PROCESS-NAME rules
+  // Required for Android/Pixel & desktop PROCESS-NAME rules
   config["find-process-mode"] = "always";
 
   config["keep-alive-interval"] = 30;
@@ -90,8 +91,8 @@ const main = (config) => {
 
     "enable": true,
 
-    // Bind strictly to loopback (if port 53 conflicts on Linux/macOS, change to "127.0.0.1:1053")
-    "listen": "127.0.0.1:53",
+    // Use unprivileged port 1053 so non-root Android (Pixel) never hits bind permission denied
+    "listen": "127.0.0.1:1053",
 
     "ipv6": false,
 
@@ -118,8 +119,9 @@ const main = (config) => {
       "time.*.com",
       "time.*.gov",
       "time.*.apple.com",
+      "time.android.com",
       "ntp.*.com",
-      "pool.ntp.org",
+      "+.pool.ntp.org",
 
       "+.stun.*.*",
       "+.stun.*.*.*",
@@ -171,7 +173,7 @@ const main = (config) => {
 
     "device": "FlClash",
 
-    // Cross-platform safest; if desktop-only, "mixed" gives higher TCP throughput
+    // Cross-platform safest (ideal for Android Pixel VpnService)
     "stack": "gvisor",
 
     "dns-hijack": [
@@ -183,10 +185,10 @@ const main = (config) => {
 
     "auto-detect-interface": true,
 
-    // If local VMs (WSL/Docker/VMware) or Tailscale are blocked, set false or add route-exclude-address
+    // Prevents leaks and enables DNS hijacking on Android
     "strict-route": true,
 
-    // 1480/1500 is faster on broadband/Wi-Fi; lower to 1280 only if cellular networks drop packets
+    // 1480 is fast on Wi-Fi/5G; lower to 1280 only if cellular packets drop
     "mtu": 1480,
 
     "inet4-address": [
@@ -378,6 +380,18 @@ const main = (config) => {
       '<path d="M32 51a9.5 9.5 0 0 1 0-19z" fill="#4285F4"/>'
     ),
 
+    "Chrome": makeSvgUri(
+      '<defs><clipPath id="chr"><circle cx="32" cy="32" r="25"/></clipPath></defs>' +
+      '<rect x="1" y="1" width="62" height="62" rx="13" fill="#fff" stroke="#E5E7EB" stroke-width="2"/>' +
+      '<g clip-path="url(#chr)">' +
+      '<rect width="64" height="64" fill="#34A853"/>' +
+      '<path d="M32 32L21.17 38.25L-3.83 -5.05H64V19.5H32Z" fill="#EA4335"/>' +
+      '<path d="M32 32V19.5H64V82H17.83L42.83 38.25Z" fill="#FBBC05"/>' +
+      '</g>' +
+      '<circle cx="32" cy="32" r="12.5" fill="#fff"/>' +
+      '<circle cx="32" cy="32" r="9.5" fill="#4285F4"/>'
+    ),
+
     "美国": makeSvgUri(
       '<defs><clipPath id="us"><rect width="64" height="64" rx="14"/></clipPath></defs>' +
       '<g clip-path="url(#us)">' +
@@ -516,6 +530,7 @@ const main = (config) => {
     "FluxDown": true,
     "Instagram": true,
     "Google Photos": true,
+    "Chrome": true,
     "美国": true,
     "日本": true,
     "香港": true,
@@ -933,7 +948,8 @@ const main = (config) => {
     createBusinessGroup("Telegram",      ["新加坡", "香港", "日本", "台湾", "美国"]),
     createBusinessGroup("FluxDown",      ["自动选择", "香港", "新加坡", "日本", "美国", "国内直连"]),
     createBusinessGroup("Instagram",     ["香港", "新加坡", "日本", "美国"]),
-    createBusinessGroup("Google Photos", ["日本", "新加坡", "美国", "台湾", "香港"])
+    createBusinessGroup("Google Photos", ["日本", "新加坡", "美国", "台湾", "香港"]),
+    createBusinessGroup("Chrome",        ["自动选择", "香港", "新加坡", "日本", "美国", "台湾", "国内直连"])
   ];
 
   const adBlockGroup = {
@@ -1229,7 +1245,18 @@ const main = (config) => {
     "RULE-SET,CNIP,国内直连,no-resolve",
 
     // --------------------------------------------------------------
-    // 14. Final Fallback
+    // 14. Chrome (Android Pixel + Desktop; after CN & service rules)
+    // --------------------------------------------------------------
+    "PROCESS-NAME,com.android.chrome,Chrome",
+    "PROCESS-NAME,com.chrome.beta,Chrome",
+    "PROCESS-NAME,com.chrome.dev,Chrome",
+    "PROCESS-NAME,com.chrome.canary,Chrome",
+    "PROCESS-NAME,chrome.exe,Chrome",
+    "PROCESS-NAME,Google Chrome,Chrome",
+    "PROCESS-NAME,chrome,Chrome",
+
+    // --------------------------------------------------------------
+    // 15. Final Fallback
     // --------------------------------------------------------------
     "MATCH,自动选择"
 
