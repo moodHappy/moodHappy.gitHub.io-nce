@@ -4,21 +4,21 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.1 (Pixel/Android Ready)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.2 (Pixel/Android Ready)
   //
   // Group Order:
   //   1. 节点选择
   //   2. 自动选择
-  //   3. TikTok        (Default -> 美国)
-  //   4. Twitter       (Default -> 香港)
-  //   5. Gemini        (Default -> 美国)
-  //   6. YouTube       (Default -> 香港)
-  //   7. ChatGPT       (Default -> 美国)
-  //   8. Telegram      (Default -> 新加坡)
-  //   9. FluxDown      (Default -> 自动选择)
-  //  10. Instagram     (Default -> 香港)
-  //  11. Google Photos (Default -> 日本)
-  //  12. Chrome        (Default -> 自动选择)
+  //   3. TikTok        (Default -> 节点选择)
+  //   4. Twitter       (Default -> 节点选择)
+  //   5. Gemini        (Default -> 节点选择)
+  //   6. YouTube       (Default -> 节点选择)
+  //   7. ChatGPT       (Default -> 节点选择)
+  //   8. Telegram      (Default -> 节点选择)
+  //   9. FluxDown      (Default -> 节点选择)
+  //  10. Instagram     (Default -> 节点选择)
+  //  11. Google Photos (Default -> 节点选择)
+  //  12. Chrome        (Default -> 节点选择)
   //  13. 美国
   //  14. 日本
   //  15. 香港
@@ -890,7 +890,7 @@ const main = (config) => {
 
 
   // ================================================================
-  // 13. Proxy Groups
+  // 13. Proxy Groups (All service groups default to 节点选择)
   // ================================================================
 
   const hasValidProxies = proxyNames.length > 0;
@@ -901,7 +901,7 @@ const main = (config) => {
       return ["REJECT"];
     }
 
-    let defaultTarget = null;
+    let recommendedTarget = null;
     if (Array.isArray(preferredTargets)) {
       for (let i = 0; i < preferredTargets.length; i++) {
         const candidate = preferredTargets[i];
@@ -910,15 +910,16 @@ const main = (config) => {
           candidate === "自动选择" ||
           candidate === "国内直连"
         ) {
-          defaultTarget = candidate;
+          recommendedTarget = candidate;
           break;
         }
       }
     }
 
-    const head = defaultTarget ? [defaultTarget] : [];
+    const recommended = recommendedTarget ? [recommendedTarget] : [];
     return uniqueList(
-      head
+      ["节点选择"]
+        .concat(recommended)
         .concat(availableRegions)
         .concat(["自动选择"])
         .concat(preservedNames)
