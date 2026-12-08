@@ -4,21 +4,27 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.2 (Pixel/Android Ready)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.3 (Pixel/Android Ready)
+  //
+  // NOTE FOR FUTURE AI / MAINTAINERS:
+  //   Service groups (#3 ~ #12) MUST be ordered strictly by group name length
+  //   from SHORTEST to LONGEST (6 -> 7 -> 8 -> 9 -> 13 chars) for clean UI layout.
+  //   When adding a new service group, place it according to its character length!
+  //   (Only for proxy-groups display order; do NOT reorder Section 15 rules by length.)
   //
   // Group Order:
   //   1. 节点选择
   //   2. 自动选择
-  //   3. TikTok        (Default -> 节点选择)
-  //   4. Twitter       (Default -> 节点选择)
-  //   5. Gemini        (Default -> 节点选择)
-  //   6. YouTube       (Default -> 节点选择)
-  //   7. ChatGPT       (Default -> 节点选择)
-  //   8. Telegram      (Default -> 节点选择)
-  //   9. FluxDown      (Default -> 节点选择)
-  //  10. Instagram     (Default -> 节点选择)
-  //  11. Google Photos (Default -> 节点选择)
-  //  12. Chrome        (Default -> 节点选择)
+  //   3. TikTok        (6,  Default -> 节点选择)
+  //   4. Chrome        (6,  Default -> 节点选择)
+  //   5. Gemini        (6,  Default -> 节点选择)
+  //   6. Twitter       (7,  Default -> 节点选择)
+  //   7. YouTube       (7,  Default -> 节点选择)
+  //   8. ChatGPT       (7,  Default -> 节点选择)
+  //   9. Telegram      (8,  Default -> 节点选择)
+  //  10. FluxDown      (8,  Default -> 节点选择)
+  //  11. Instagram     (9,  Default -> 节点选择)
+  //  12. Google Photos (13, Default -> 节点选择)
   //  13. 美国
   //  14. 日本
   //  15. 香港
@@ -522,15 +528,15 @@ const main = (config) => {
     "广告拦截": true,
     "国内直连": true,
     "TikTok": true,
-    "Twitter": true,
+    "Chrome": true,
     "Gemini": true,
+    "Twitter": true,
     "YouTube": true,
     "ChatGPT": true,
     "Telegram": true,
     "FluxDown": true,
     "Instagram": true,
     "Google Photos": true,
-    "Chrome": true,
     "美国": true,
     "日本": true,
     "香港": true,
@@ -940,18 +946,27 @@ const main = (config) => {
     return group;
   }
 
+  // IMPORTANT (For Future AI / Maintainers):
+  // Service proxy groups MUST stay sorted by name.length ASCENDING (shortest -> longest):
+  //   6 chars: TikTok, Chrome, Gemini
+  //   7 chars: Twitter, YouTube, ChatGPT
+  //   8 chars: Telegram, FluxDown
+  //   9 chars: Instagram
+  //  13 chars: Google Photos
+  // When adding any new app/AI group, keep it ordered by name length ascending
+  // (also enforced at runtime by .sort() below).
   const businessGroups = [
     createBusinessGroup("TikTok",        ["美国", "日本", "新加坡", "台湾"]),
-    createBusinessGroup("Twitter",       ["香港", "新加坡", "日本", "美国"]),
+    createBusinessGroup("Chrome",        ["自动选择", "香港", "新加坡", "日本", "美国", "台湾", "国内直连"]),
     createBusinessGroup("Gemini",        ["美国", "日本", "新加坡", "台湾"]),
+    createBusinessGroup("Twitter",       ["香港", "新加坡", "日本", "美国"]),
     createBusinessGroup("YouTube",       ["香港", "台湾", "新加坡", "日本", "美国"]),
     createBusinessGroup("ChatGPT",       ["美国", "日本", "新加坡", "台湾"]),
     createBusinessGroup("Telegram",      ["新加坡", "香港", "日本", "台湾", "美国"]),
     createBusinessGroup("FluxDown",      ["自动选择", "香港", "新加坡", "日本", "美国", "国内直连"]),
     createBusinessGroup("Instagram",     ["香港", "新加坡", "日本", "美国"]),
-    createBusinessGroup("Google Photos", ["日本", "新加坡", "美国", "台湾", "香港"]),
-    createBusinessGroup("Chrome",        ["自动选择", "香港", "新加坡", "日本", "美国", "台湾", "国内直连"])
-  ];
+    createBusinessGroup("Google Photos", ["日本", "新加坡", "美国", "台湾", "香港"])
+  ].sort((a, b) => a.name.length - b.name.length);
 
   const adBlockGroup = {
     "name": "广告拦截",
