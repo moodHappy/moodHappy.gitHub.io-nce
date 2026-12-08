@@ -208,7 +208,11 @@ export default {
 
       const seenNames = new Set();
       for (const p of proxies) {
-        const base = cleanInvisible(p.name).replace(/["'\\]/g, '').trim() || 'Node';
+        const base = cleanInvisible(p.name)
+          .replace(/["'\\]/g, '')
+          .replace(/^JMS[-_]\d+@/i, '')
+          .replace(/\.(jamjams|justmysocks\d*)\.net/gi, '')
+          .trim() || 'Node';
         let nm = base, i = 1;
         while (seenNames.has(nm)) nm = `${base}_${i++}`;
         seenNames.add(nm);
