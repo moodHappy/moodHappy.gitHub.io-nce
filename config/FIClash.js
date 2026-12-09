@@ -4,7 +4,8 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.7 (Speed Tuned)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.8
+  // (Speed Tuned + Sub-Converter / Worker Compatibility Hardened)
   //
   // NOTE FOR FUTURE AI / MAINTAINERS:
   //   Service groups (#3 ~ #12) MUST be ordered strictly by group name length
@@ -493,20 +494,64 @@ const main = (config) => {
     return builtinIcons[name];
   }
 
+  function mergeObj(base, extra) {
+    const out = {};
+    let k;
+    if (base && typeof base === "object") {
+      for (k in base) {
+        if (Object.prototype.hasOwnProperty.call(base, k)) {
+          out[k] = base[k];
+        }
+      }
+    }
+    if (extra && typeof extra === "object") {
+      for (k in extra) {
+        if (Object.prototype.hasOwnProperty.call(extra, k)) {
+          out[k] = extra[k];
+        }
+      }
+    }
+    return out;
+  }
+
 
   // ================================================================
-  // 8. Original airport proxies & info-node filtering
+  // 8. Original airport proxies: sanitize, deduplicate & filter info-nodes
   // ================================================================
 
-  const originalProxies = Array.isArray(config["proxies"])
+  const rawProxiesInput = Array.isArray(config["proxies"])
     ? config["proxies"]
     : [];
 
-  originalProxies.forEach((proxy) => {
-    if (proxy && proxy.udp === undefined) {
+  const originalProxies = [];
+  const usedProxyNames = {};
+
+  rawProxiesInput.forEach((proxy) => {
+    if (!proxy || typeof proxy !== "object") return;
+    if (!proxy.name || !proxy.type || !proxy.server) return;
+
+    let cleanName = String(proxy.name).replace(/[\r\n]+/g, " ").trim();
+    if (!cleanName) return;
+
+    // Deduplicate proxy names so Mihomo never rejects merged/converted Worker subs
+    if (usedProxyNames[cleanName]) {
+      let idx = 2;
+      while (usedProxyNames[cleanName + " #" + idx]) {
+        idx++;
+      }
+      cleanName = cleanName + " #" + idx;
+    }
+    usedProxyNames[cleanName] = true;
+    proxy.name = cleanName;
+
+    if (proxy.udp === undefined) {
       proxy.udp = true;
     }
+
+    originalProxies.push(proxy);
   });
+
+  config["proxies"] = originalProxies;
 
   const infoKeywordCore =
     "官网|网址|域名|发布页|防失联|备用|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|教程|充值|expire|traffic";
@@ -590,6 +635,7 @@ const main = (config) => {
   // ================================================================
 
   const managedGroups = {
+    "GLOBAL": true, // Explicitly strip any upstream GLOBAL override so FlClash shows all groups
     "广告拦截": true,
     "国内直连": true,
     "TikTok": true,
@@ -692,7 +738,7 @@ const main = (config) => {
 
   function createAutoTestGroup(name) {
     if (proxyNames.length > 0) {
-      return Object.assign({
+      return mergeObj({
         "name": name,
         "type": "url-test",
         "proxies": proxyNames.slice(),
@@ -700,7 +746,7 @@ const main = (config) => {
       }, fastUrlTestOpts);
     }
     if (providerNames.length > 0) {
-      return Object.assign({
+      return mergeObj({
         "name": name,
         "type": "url-test",
         "use": providerNames.slice(),
@@ -880,13 +926,13 @@ const main = (config) => {
     let group = null;
 
     if (nodes && nodes.length > 0) {
-      group = Object.assign({
+      group = mergeObj({
         "name": region,
         "type": "url-test",
         "proxies": nodes
       }, fastUrlTestOpts);
     } else if (proxyNames.length === 0 && providerNames.length > 0) {
-      group = Object.assign({
+      group = mergeObj({
         "name": region,
         "type": "url-test",
         "use": providerNames.slice(),
@@ -1082,11 +1128,11 @@ const main = (config) => {
     );
   }
 
-  function createBusinessGroup(name, preferredTargets, defaultToPreferred = false) {
+  function createBusinessGroup(name, preferredTargets, defaultToPreferred) {
     const group = {
       "name": name,
       "type": "select",
-      "proxies": buildServiceProxies(preferredTargets, defaultToPreferred)
+      "proxies": buildServiceProxies(preferredTargets, Boolean(defaultToPreferred))
     };
     const icon = getGroupIcon(name);
     if (icon) group["icon"] = icon;
