@@ -10,7 +10,7 @@
  *   4. Clash .mrs 规则转 sing-box .srs 的 URL 映射规则变更
  *      -> 直接搜索并修改：mapKnownRuleProviderUrlToSrs()
  *   5. FlClash / Mihomo 的策略组、图标、分流规则、广告拦截
- *      -> 不在这个文件里，去改另一份 main(config) 覆写脚本
+ *      -> 不在这个文件里，去改另一份 main(config) 覆写脚本（打包时需与本文件合并）
  * ============================================================================
  */
 
@@ -242,14 +242,29 @@ export default {
 
       const allNames = proxies.map(p => p.name);
       const baseConfig = {
+        mode: 'rule',
         proxies,
         'proxy-groups': [
           { name: '节点选择', type: 'select', proxies: ['自动选择', ...allNames] },
           { name: '自动选择', type: 'url-test', proxies: [...allNames] }
-        ]
+        ],
+        rules: ['MATCH,节点选择']
       };
-      // 调用外部 main(config) 覆写脚本生成最终 Clash 配置
-      const finalConfig = main(baseConfig);
+
+      // 调用外部 main(config) 覆写脚本生成最终 Clash 配置（未打包或异常时安全兜底）
+      let finalConfig = baseConfig;
+      if (typeof main === 'function') {
+        const out = main(baseConfig);
+        if (out && typeof out === 'object') {
+          finalConfig = out;
+        }
+      }
+      if (!Array.isArray(finalConfig['proxy-groups']) || !finalConfig['proxy-groups'].length) {
+        finalConfig['proxy-groups'] = baseConfig['proxy-groups'];
+      }
+      if (!Array.isArray(finalConfig.rules) || !finalConfig.rules.length) {
+        finalConfig.rules = baseConfig.rules;
+      }
 
       const respHeaders = new Headers();
       if (subUserInfoHeader) respHeaders.set('subscription-userinfo', subUserInfoHeader);
@@ -340,12 +355,20 @@ function isAndroidPackageName(val) {
   return /^(com|org|net|io|cn|me|tv|app|dev|xyz)\.[a-z0-9_]+(\.[a-z0-9_]+)+$/i.test(val) && !/\.(exe|msi|dmg)$/i.test(val);
 }
 
+// 严格 YAML 标量转义，防止以 @ / - 开头、科学计数法格式或保留词导致 Mihomo 解析失败
 function yamlScalar(v) {
   if (v === null || v === undefined) return 'null';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '0';
   const s = String(v);
-  if (s === '' || /^(true|false|yes|no|null|~)$/i.test(s) || /^[+-]?\d+(\.\d+)?$/.test(s) || !/^[a-zA-Z0-9._/:@-]+$/.test(s) || s.includes(': ') || s.includes('#')) {
+  if (
+    s === '' ||
+    /^(true|false|yes|no|on|off|y|n|null|~)$/i.test(s) ||
+    /^[+-]?(\d+(\.\d+)?([eE][+-]?\d+)?|0[xXoObB][0-9a-fA-F_]+|\.inf|\.nan)$/i.test(s) ||
+    !/^[a-zA-Z_][a-zA-Z0-9._/:@-]*$/.test(s) ||
+    s.includes(': ') ||
+    s.includes('#')
+  ) {
     return JSON.stringify(s);
   }
   return s;
@@ -846,7 +869,7 @@ async function buildSingBoxConfig(clashConfig) {
   for (const item of groupMap.values()) {
     const g = item.raw, gt = String(g.type || 'select').toLowerCase();
     if (gt === 'url-test' || gt === 'fallback' || gt === 'load-balance') {
-      sbGroups.push({ type: 'urltest', tag: g.name, outbounds: item.cleaned, url: g.url || 'https://www.gstatic.com/generate_204', interval: `${Number(g.interval) > 0 ? Number(g.interval) : 300}s`, tolerance: typeof g.tolerance === 'number' ? g.tolerance : 50 });
+      sbGroups.push({ type: 'urltest', tag: g.name, outbounds: item.cleaned, url: g.url || 'http://www.gstatic.com/generate_204', interval: `${Number(g.interval) > 0 ? Number(g.interval) : 300}s`, tolerance: typeof g.tolerance === 'number' ? g.tolerance : 30 });
     } else {
       if (!firstSelector) firstSelector = g.name;
       sbGroups.push({ type: 'selector', tag: g.name, outbounds: item.cleaned, default: item.cleaned[0] });
