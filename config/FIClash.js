@@ -4,7 +4,7 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.3 (Pixel/Android Ready)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.4 (Pixel/Android Ready)
   //
   // NOTE FOR FUTURE AI / MAINTAINERS:
   //   Service groups (#3 ~ #12) MUST be ordered strictly by group name length
@@ -15,12 +15,12 @@ const main = (config) => {
   // Group Order:
   //   1. 节点选择
   //   2. 自动选择
-  //   3. TikTok        (6,  Default -> 节点选择)
+  //   3. TikTok        (6,  Default -> Preferred non-HK region -> 节点选择)
   //   4. Chrome        (6,  Default -> 节点选择)
-  //   5. Gemini        (6,  Default -> 节点选择)
+  //   5. Gemini        (6,  Default -> Preferred non-HK region -> 节点选择)
   //   6. Twitter       (7,  Default -> 节点选择)
   //   7. YouTube       (7,  Default -> 节点选择)
-  //   8. ChatGPT       (7,  Default -> 节点选择)
+  //   8. ChatGPT       (7,  Default -> Preferred non-HK region -> 节点选择)
   //   9. Telegram      (8,  Default -> 节点选择)
   //  10. FluxDown      (8,  Default -> 节点选择)
   //  11. Instagram     (9,  Default -> 节点选择)
@@ -58,11 +58,12 @@ const main = (config) => {
   // Required for Android/Pixel & desktop PROCESS-NAME rules
   config["find-process-mode"] = "always";
 
+  // Disable periodic keep-alive probes on Android/Pixel to save cellular & standby battery
+  config["disable-keep-alive"] = true;
+
   config["keep-alive-interval"] = 30;
 
-  config["keep-alive-idle"] = 30;
-
-  config["disable-keep-alive"] = false;
+  config["keep-alive-idle"] = 180;
 
   // All routing/DNS relies on lightweight .mrs rule-providers below (no heavy .dat needed)
   config["geodata-mode"] = false;
@@ -88,9 +89,8 @@ const main = (config) => {
   ];
 
   const foreignNameservers = [
-    "https://1.1.1.1/dns-query",        // Cloudflare DoH
-    "https://8.8.4.4/dns-query",        // Google DoH
-    "https://208.67.222.222/dns-query"  // OpenDNS DoH
+    "https://1.1.1.1/dns-query",     // Cloudflare DoH
+    "https://8.8.4.4/dns-query"      // Google DoH
   ];
 
   config["dns"] = {
@@ -161,7 +161,7 @@ const main = (config) => {
     "direct-nameserver": [...domesticNameservers],
 
     "nameserver-policy": {
-      "time.*.com,time.*.gov,time.*.apple.com,ntp.*.com,pool.ntp.org,captive.apple.com,+.msftconnecttest.com,+.msftncsi.com,localhost.ptlogin2.qq.com,localhost.sec.qq.com,localhost.work.weixin.qq.com": domesticNameservers,
+      "time.*.com,time.*.gov,time.*.apple.com,time.android.com,ntp.*.com,+.pool.ntp.org,captive.apple.com,+.msftconnecttest.com,+.msftncsi.com,localhost.ptlogin2.qq.com,localhost.sec.qq.com,localhost.work.weixin.qq.com": domesticNameservers,
       "rule-set:PrivateDomain": domesticNameservers,
       "rule-set:CNDomain": domesticNameservers
     }
@@ -194,8 +194,8 @@ const main = (config) => {
     // Prevents leaks and enables DNS hijacking on Android
     "strict-route": true,
 
-    // 1480 is fast on Wi-Fi/5G; lower to 1280 only if cellular packets drop
-    "mtu": 1480,
+    // 1400 avoids UDP/QUIC fragmentation on 5G/4G cellular networks while staying fast on Wi-Fi
+    "mtu": 1400,
 
     "inet4-address": [
       "198.19.0.1/30"
@@ -237,9 +237,12 @@ const main = (config) => {
     "skip-dst-address": [
       "0.0.0.0/8",
       "10.0.0.0/8",
+      "100.64.0.0/10",
       "127.0.0.0/8",
+      "169.254.0.0/16",
       "172.16.0.0/12",
-      "192.168.0.0/16"
+      "192.168.0.0/16",
+      "224.0.0.0/4"
     ]
 
   };
@@ -492,8 +495,13 @@ const main = (config) => {
     }
   });
 
+  const providerNames =
+    config["proxy-providers"] && typeof config["proxy-providers"] === "object"
+      ? Object.keys(config["proxy-providers"])
+      : [];
+
   const infoNodePattern =
-    /(官网|网址|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|expire|traffic)/i;
+    /(官网|网址|域名|发布页|防失联|备用|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|教程|充值|expire|traffic)/i;
 
   const rawProxyNames = [];
   originalProxies.forEach((proxy) => {
@@ -616,26 +624,42 @@ const main = (config) => {
   }
 
   function createAutoTestGroup(name) {
-    return proxyNames.length > 0
-      ? {
-          "name": name,
-          "type": "url-test",
-          "proxies": proxyNames.slice(),
-          "url": "https://www.gstatic.com/generate_204",
-          "interval": 300,
-          "timeout": 5000,
-          "tolerance": 50,
-          "lazy": true,
-          "max-failed-times": 3,
-          "expected-status": 204,
-          "icon": builtinIcons["_auto"]
-        }
-      : {
-          "name": name,
-          "type": "select",
-          "proxies": ["REJECT"],
-          "icon": builtinIcons["_auto"]
-        };
+    if (proxyNames.length > 0) {
+      return {
+        "name": name,
+        "type": "url-test",
+        "proxies": proxyNames.slice(),
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 300,
+        "timeout": 5000,
+        "tolerance": 50,
+        "lazy": true,
+        "max-failed-times": 3,
+        "expected-status": 204,
+        "icon": builtinIcons["_auto"]
+      };
+    }
+    if (providerNames.length > 0) {
+      return {
+        "name": name,
+        "type": "url-test",
+        "use": providerNames.slice(),
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 300,
+        "timeout": 5000,
+        "tolerance": 50,
+        "lazy": true,
+        "max-failed-times": 3,
+        "expected-status": 204,
+        "icon": builtinIcons["_auto"]
+      };
+    }
+    return {
+      "name": name,
+      "type": "select",
+      "proxies": ["REJECT"],
+      "icon": builtinIcons["_auto"]
+    };
   }
 
   const hasExactAutoGroup = originalGroups.some(
@@ -688,6 +712,7 @@ const main = (config) => {
       if (copied.name === "节点选择") {
         mainGroupCreated = true;
       }
+      copied["type"] = "select";
       copied["icon"] = builtinIcons["_select"];
     } else if (isFailover) {
       copied["icon"] = builtinIcons["_failover"];
@@ -705,19 +730,28 @@ const main = (config) => {
   }
 
   if (!preservedGroupNameSet["节点选择"]) {
-    candidatePreservedGroups.push({
+    const mainGroup = {
       "name": "节点选择",
       "type": "select",
-      "proxies": proxyNames.length > 0 ? ["自动选择"].concat(proxyNames) : ["REJECT"],
+      "proxies": proxyNames.length > 0
+        ? ["自动选择"].concat(proxyNames)
+        : (providerNames.length > 0 ? ["自动选择"] : ["REJECT"]),
       "icon": builtinIcons["_select"]
-    });
+    };
+    if (proxyNames.length === 0 && providerNames.length > 0) {
+      mainGroup["use"] = providerNames.slice();
+    }
+    candidatePreservedGroups.push(mainGroup);
     preservedGroupNameSet["节点选择"] = true;
   }
 
   const finalPreservedGroups = [];
   candidatePreservedGroups.forEach((group) => {
-    if (!Array.isArray(group.proxies)) return;
-    const mapped = group.proxies
+    const rawGroupProxies = Array.isArray(group.proxies) ? group.proxies : [];
+    const hasUse = Array.isArray(group.use) && group.use.length > 0;
+    if (rawGroupProxies.length === 0 && !hasUse) return;
+
+    const mapped = rawGroupProxies
       .map((item) => renamedMap[item] || item)
       .filter((item) => {
         return (
@@ -728,13 +762,13 @@ const main = (config) => {
         );
       });
 
-    if (isMainSelectorGroup(group.name) && proxyNames.length > 0) {
+    if (isMainSelectorGroup(group.name) && (proxyNames.length > 0 || providerNames.length > 0)) {
       group.proxies = uniqueList(["自动选择"].concat(mapped).concat(proxyNames));
-    } else {
+    } else if (mapped.length > 0 || !hasUse) {
       group.proxies = uniqueList(mapped);
     }
 
-    if (group.proxies.length > 0) {
+    if ((Array.isArray(group.proxies) && group.proxies.length > 0) || hasUse) {
       finalPreservedGroups.push(group);
     }
   });
@@ -763,25 +797,30 @@ const main = (config) => {
 
   const regionPatterns = {
     "美国": [
-      /🇺🇸/, /美国/, /美区/, /United\s*States/i, /America/i,
+      /🇺🇸/, /美国/, /美区/, /美[东西南北]/, /洛杉矶/, /圣何塞/, /西雅图/, /硅谷/, /纽约/, /芝加哥/, /达拉斯/, /凤凰城/, /阿什本/,
+      /United\s*States/i, /America/i,
       /Los\s*Angeles/i, /San\s*Jose/i, /New\s*York/i, /Seattle/i, /Silicon\s*Valley/i,
       /Chicago/i, /Dallas/i, /Ashburn/i, /Phoenix/i,
       codeBoundary(["US", "USA", "LAX", "SFO", "JFK", "SJC", "SEA", "ORD", "DFW", "IAD", "EWR", "ATL", "MIA", "PHX"])
     ],
     "日本": [
-      /🇯🇵/, /日本/, /日区/, /Japan/i, /Tokyo/i, /Osaka/i,
+      /🇯🇵/, /日本/, /日区/, /东京/, /大阪/, /埼玉/, /名古屋/, /福冈/,
+      /Japan/i, /Tokyo/i, /Osaka/i,
       codeBoundary(["JP", "JPN", "NRT", "HND", "KIX", "CTS", "FUK", "TYO", "OSA"])
     ],
     "香港": [
-      /🇭🇰/, /香港/, /港区/, /Hong\s*Kong/i, /HongKong/i,
+      /🇭🇰/, /香港/, /港区/, /广港/, /深港/, /沪港/, /港\d+/,
+      /Hong\s*Kong/i, /HongKong/i,
       codeBoundary(["HK", "HKG"])
     ],
     "台湾": [
-      /🇹🇼/, /台湾/, /台灣/, /台区/, /Taiwan/i, /Taipei/i, /Kaohsiung/i, /Taichung/i,
+      /🇹🇼/, /台湾/, /台灣/, /台区/, /台北/, /臺北/, /新北/, /高雄/, /台中/, /彰化/,
+      /Taiwan/i, /Taipei/i, /Kaohsiung/i, /Taichung/i,
       codeBoundary(["TW", "TWN", "TPE", "KHH", "TSA"])
     ],
     "新加坡": [
-      /🇸🇬/, /新加坡/, /狮城/, /坡县/, /Singapore/i,
+      /🇸🇬/, /新加坡/, /狮城/, /獅城/, /坡县/, /星洲/,
+      /Singapore/i,
       codeBoundary(["SG", "SGP", "SIN", "XSP"])
     ]
   };
@@ -841,8 +880,8 @@ const main = (config) => {
 
   // Expose the 5 regions at the top of 节点选择 for convenient manual switching
   finalPreservedGroups.forEach((group) => {
-    if (isMainSelectorGroup(group.name) && proxyNames.length > 0) {
-      group.proxies = uniqueList(["自动选择"].concat(availableRegions).concat(group.proxies));
+    if (isMainSelectorGroup(group.name) && (proxyNames.length > 0 || providerNames.length > 0)) {
+      group.proxies = uniqueList(["自动选择"].concat(availableRegions).concat(group.proxies || []));
     }
   });
 
@@ -852,10 +891,10 @@ const main = (config) => {
   // ================================================================
 
   const geositeBaseURL =
-    "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/";
+    "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/";
 
   const geoipBaseURL =
-    "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/";
+    "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/";
 
   function createDomainProvider(filename) {
     return {
@@ -896,36 +935,36 @@ const main = (config) => {
 
 
   // ================================================================
-  // 13. Proxy Groups (All service groups default to 节点选择)
+  // 13. Proxy Groups
   // ================================================================
 
-  const hasValidProxies = proxyNames.length > 0;
+  const hasValidProxies = proxyNames.length > 0 || providerNames.length > 0;
   const preservedNames = finalPreservedGroups.map((g) => g.name);
 
-  function buildServiceProxies(preferredTargets) {
+  function buildServiceProxies(preferredTargets, defaultToPreferred) {
     if (!hasValidProxies) {
       return ["REJECT"];
     }
 
-    let recommendedTarget = null;
+    const preferredAvailable = [];
     if (Array.isArray(preferredTargets)) {
-      for (let i = 0; i < preferredTargets.length; i++) {
-        const candidate = preferredTargets[i];
+      preferredTargets.forEach((candidate) => {
         if (
           availableRegionSet[candidate] ||
           candidate === "自动选择" ||
           candidate === "国内直连"
         ) {
-          recommendedTarget = candidate;
-          break;
+          preferredAvailable.push(candidate);
         }
-      }
+      });
     }
 
-    const recommended = recommendedTarget ? [recommendedTarget] : [];
+    const orderedHead = (defaultToPreferred && preferredAvailable.length > 0)
+      ? preferredAvailable.concat(["节点选择"])
+      : ["节点选择"].concat(preferredAvailable);
+
     return uniqueList(
-      ["节点选择"]
-        .concat(recommended)
+      orderedHead
         .concat(availableRegions)
         .concat(["自动选择"])
         .concat(preservedNames)
@@ -935,11 +974,11 @@ const main = (config) => {
     );
   }
 
-  function createBusinessGroup(name, preferredTargets) {
+  function createBusinessGroup(name, preferredTargets, defaultToPreferred = false) {
     const group = {
       "name": name,
       "type": "select",
-      "proxies": buildServiceProxies(preferredTargets)
+      "proxies": buildServiceProxies(preferredTargets, defaultToPreferred)
     };
     const icon = getGroupIcon(name);
     if (icon) group["icon"] = icon;
@@ -956,12 +995,12 @@ const main = (config) => {
   // When adding any new app/AI group, keep it ordered by name length ascending
   // (also enforced at runtime by .sort() below).
   const businessGroups = [
-    createBusinessGroup("TikTok",        ["美国", "日本", "新加坡", "台湾"]),
+    createBusinessGroup("TikTok",        ["美国", "日本", "新加坡", "台湾"], true),
     createBusinessGroup("Chrome",        ["自动选择", "香港", "新加坡", "日本", "美国", "台湾", "国内直连"]),
-    createBusinessGroup("Gemini",        ["美国", "日本", "新加坡", "台湾"]),
+    createBusinessGroup("Gemini",        ["美国", "日本", "新加坡", "台湾"], true),
     createBusinessGroup("Twitter",       ["香港", "新加坡", "日本", "美国"]),
     createBusinessGroup("YouTube",       ["香港", "台湾", "新加坡", "日本", "美国"]),
-    createBusinessGroup("ChatGPT",       ["美国", "日本", "新加坡", "台湾"]),
+    createBusinessGroup("ChatGPT",       ["美国", "日本", "新加坡", "台湾"], true),
     createBusinessGroup("Telegram",      ["新加坡", "香港", "日本", "台湾", "美国"]),
     createBusinessGroup("FluxDown",      ["自动选择", "香港", "新加坡", "日本", "美国", "国内直连"]),
     createBusinessGroup("Instagram",     ["香港", "新加坡", "日本", "美国"]),
@@ -1153,16 +1192,20 @@ const main = (config) => {
   config["rules"] = [
 
     // --------------------------------------------------------------
-    // 1. Private / LAN & Domestic DoH Bootstrap (Zero-loop direct)
+    // 1. Private / LAN, NTP & Domestic DoH Bootstrap (Zero-loop direct)
     // --------------------------------------------------------------
     "DOMAIN-SUFFIX,lan,DIRECT",
     "DOMAIN-SUFFIX,local,DIRECT",
     "DOMAIN-SUFFIX,localhost,DIRECT",
     "DOMAIN-SUFFIX,home.arpa,DIRECT",
+    "DOMAIN,time.apple.com,DIRECT",
     "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",
+    "IP-CIDR,169.254.0.0/16,DIRECT,no-resolve",
     "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
     "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+    "IP-CIDR,224.0.0.0/4,DIRECT,no-resolve",
     "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
     "IP-CIDR,1.12.12.12/32,DIRECT,no-resolve",
     "IP-CIDR,119.29.29.29/32,DIRECT,no-resolve",
@@ -1173,12 +1216,12 @@ const main = (config) => {
     ...adBlockRules,
 
     // --------------------------------------------------------------
-    // 3. IP / DNS Leak Test Sites (Always forced through proxy)
+    // 3. IP / DNS Leak Test Sites (Follows 节点选择, prevents CNDomain leak)
     // --------------------------------------------------------------
-    "DOMAIN-SUFFIX,browserleaks.com,自动选择",
-    "DOMAIN-SUFFIX,ipleak.net,自动选择",
-    "DOMAIN-SUFFIX,ip.sb,自动选择",
-    "DOMAIN-SUFFIX,whoer.net,自动选择",
+    "DOMAIN-SUFFIX,browserleaks.com,节点选择",
+    "DOMAIN-SUFFIX,ipleak.net,节点选择",
+    "DOMAIN-SUFFIX,ip.sb,节点选择",
+    "DOMAIN-SUFFIX,whoer.net,节点选择",
 
     // --------------------------------------------------------------
     // 4. FluxDown (Before CN rules so downloads obey FluxDown group)
@@ -1207,6 +1250,12 @@ const main = (config) => {
     // 7. Gemini
     // --------------------------------------------------------------
     "PROCESS-NAME,com.google.android.apps.bard,Gemini",
+    "DOMAIN-SUFFIX,aistudio.google.com,Gemini",
+    "DOMAIN-SUFFIX,ai.google.dev,Gemini",
+    "DOMAIN,generativelanguage.googleapis.com,Gemini",
+    "DOMAIN,proactivebackend-pa.googleapis.com,Gemini",
+    "DOMAIN,robinfrontend-pa.googleapis.com,Gemini",
+    "DOMAIN,alkalimakersuite-pa.clients6.google.com,Gemini",
     "RULE-SET,Gemini,Gemini",
 
     // --------------------------------------------------------------
@@ -1220,6 +1269,8 @@ const main = (config) => {
     // 9. ChatGPT
     // --------------------------------------------------------------
     "PROCESS-NAME,com.openai.chatgpt,ChatGPT",
+    "PROCESS-NAME,ChatGPT,ChatGPT",
+    "PROCESS-NAME,ChatGPT.exe,ChatGPT",
     "RULE-SET,ChatGPT,ChatGPT",
 
     // --------------------------------------------------------------
