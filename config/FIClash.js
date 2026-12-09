@@ -4,7 +4,7 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.4 (Pixel/Android Ready)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.5 (Pixel/Android Ready)
   //
   // NOTE FOR FUTURE AI / MAINTAINERS:
   //   Service groups (#3 ~ #12) MUST be ordered strictly by group name length
@@ -80,7 +80,7 @@ const main = (config) => {
 
 
   // ================================================================
-  // 3. DNS (Strong Anti-Leak Architecture)
+  // 3. DNS (Strong Anti-Leak + Domestic Real-IP Hybrid)
   // ================================================================
 
   const domesticNameservers = [
@@ -146,7 +146,11 @@ const main = (config) => {
 
       "localhost.ptlogin2.qq.com",
       "localhost.sec.qq.com",
-      "localhost.work.weixin.qq.com"
+      "localhost.work.weixin.qq.com",
+
+      // Return real IPs for private & domestic domains to avoid banking/P2P/LAN issues
+      "rule-set:PrivateDomain",
+      "rule-set:CNDomain"
     ],
 
     "default-nameserver": [
@@ -500,6 +504,22 @@ const main = (config) => {
       ? Object.keys(config["proxy-providers"])
       : [];
 
+  // Ensure health-check is enabled on proxy-providers so url-test/region groups work properly
+  providerNames.forEach((key) => {
+    const provider = config["proxy-providers"][key];
+    if (provider && typeof provider === "object") {
+      if (!provider["health-check"] || typeof provider["health-check"] !== "object") {
+        provider["health-check"] = {
+          "enable": true,
+          "url": "https://www.gstatic.com/generate_204",
+          "interval": 300
+        };
+      } else if (provider["health-check"]["enable"] === undefined) {
+        provider["health-check"]["enable"] = true;
+      }
+    }
+  });
+
   const infoNodePattern =
     /(官网|网址|域名|发布页|防失联|备用|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|教程|充值|expire|traffic)/i;
 
@@ -825,6 +845,15 @@ const main = (config) => {
     ]
   };
 
+  // RE2-compatible filters for proxy-providers fallback
+  const regionFilterPatterns = {
+    "美国": "(?i)(🇺🇸|美国|美区|美[东西南北]|洛杉矶|圣何塞|西雅图|硅谷|纽约|芝加哥|达拉斯|凤凰城|阿什本|United\\s*States|America|Los\\s*Angeles|San\\s*Jose|New\\s*York|Seattle|Silicon\\s*Valley|Chicago|Dallas|Ashburn|Phoenix|(?:^|[^a-zA-Z])(?:US|USA|LAX|SFO|JFK|SJC|SEA|ORD|DFW|IAD|EWR|ATL|MIA|PHX)(?:[^a-zA-Z]|$))",
+    "日本": "(?i)(🇯🇵|日本|日区|东京|大阪|埼玉|名古屋|福冈|Japan|Tokyo|Osaka|(?:^|[^a-zA-Z])(?:JP|JPN|NRT|HND|KIX|CTS|FUK|TYO|OSA)(?:[^a-zA-Z]|$))",
+    "香港": "(?i)(🇭🇰|香港|港区|广港|深港|沪港|港\\d+|Hong\\s*Kong|HongKong|(?:^|[^a-zA-Z])(?:HK|HKG)(?:[^a-zA-Z]|$))",
+    "台湾": "(?i)(🇹🇼|台湾|台灣|台区|台北|臺北|新北|高雄|台中|彰化|Taiwan|Taipei|Kaohsiung|Taichung|(?:^|[^a-zA-Z])(?:TW|TWN|TPE|KHH|TSA)(?:[^a-zA-Z]|$))",
+    "新加坡": "(?i)(🇸🇬|新加坡|狮城|獅城|坡县|星洲|Singapore|(?:^|[^a-zA-Z])(?:SG|SGP|SIN|XSP)(?:[^a-zA-Z]|$))"
+  };
+
   const regionNodes = {
     "美国": [],
     "日本": [],
@@ -854,20 +883,38 @@ const main = (config) => {
 
   regionOrder.forEach((region) => {
     const nodes = regionNodes[region];
-    if (!nodes || nodes.length === 0) return;
+    let group = null;
 
-    const group = {
-      "name": region,
-      "type": "url-test",
-      "proxies": nodes,
-      "url": "https://www.gstatic.com/generate_204",
-      "interval": 300,
-      "timeout": 5000,
-      "tolerance": 50,
-      "lazy": true,
-      "max-failed-times": 3,
-      "expected-status": 204
-    };
+    if (nodes && nodes.length > 0) {
+      group = {
+        "name": region,
+        "type": "url-test",
+        "proxies": nodes,
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 300,
+        "timeout": 5000,
+        "tolerance": 50,
+        "lazy": true,
+        "max-failed-times": 3,
+        "expected-status": 204
+      };
+    } else if (proxyNames.length === 0 && providerNames.length > 0) {
+      group = {
+        "name": region,
+        "type": "url-test",
+        "use": providerNames.slice(),
+        "filter": regionFilterPatterns[region],
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 300,
+        "timeout": 5000,
+        "tolerance": 50,
+        "lazy": true,
+        "max-failed-times": 3,
+        "expected-status": 204
+      };
+    }
+
+    if (!group) return;
 
     const icon = getGroupIcon(region);
     if (icon) group["icon"] = icon;
@@ -1252,6 +1299,7 @@ const main = (config) => {
     "PROCESS-NAME,com.google.android.apps.bard,Gemini",
     "DOMAIN-SUFFIX,aistudio.google.com,Gemini",
     "DOMAIN-SUFFIX,ai.google.dev,Gemini",
+    "DOMAIN-SUFFIX,notebooklm.google.com,Gemini",
     "DOMAIN,generativelanguage.googleapis.com,Gemini",
     "DOMAIN,proactivebackend-pa.googleapis.com,Gemini",
     "DOMAIN,robinfrontend-pa.googleapis.com,Gemini",
@@ -1297,6 +1345,7 @@ const main = (config) => {
     "DOMAIN-SUFFIX,photos.app.goo.gl,Google Photos",
     "DOMAIN,photoslibrary.googleapis.com,Google Photos",
     "DOMAIN,photosdata-pa.googleapis.com,Google Photos",
+    "DOMAIN,photos-pa.clients6.google.com,Google Photos",
     "DOMAIN,photos.googleapis.com,Google Photos",
     "DOMAIN,photos.fife.usercontent.google.com,Google Photos",
     "DOMAIN,photos-ugc.l.googleusercontent.com,Google Photos",
@@ -1323,9 +1372,9 @@ const main = (config) => {
     "PROCESS-NAME,chrome,Chrome",
 
     // --------------------------------------------------------------
-    // 15. Final Fallback
+    // 15. Final Fallback (Follows 节点选择, which defaults to 自动选择)
     // --------------------------------------------------------------
-    "MATCH,自动选择"
+    "MATCH,节点选择"
 
   ];
 
