@@ -4,21 +4,21 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.1 (Pixel/Android Ready)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.2 (Pixel/Android Ready)
   //
-  // Group Order:
+  // Group Order (Services sorted by letter count ascending, then A-Z):
   //   1. 节点选择
   //   2. 自动选择
-  //   3. TikTok        (Default -> 美国)
-  //   4. Twitter       (Default -> 香港)
-  //   5. Gemini        (Default -> 美国)
-  //   6. YouTube       (Default -> 香港)
-  //   7. ChatGPT       (Default -> 美国)
-  //   8. Telegram      (Default -> 新加坡)
-  //   9. FluxDown      (Default -> 自动选择)
-  //  10. Instagram     (Default -> 香港)
-  //  11. Google Photos (Default -> 日本)
-  //  12. Chrome        (Default -> 自动选择)
+  //   3. Chrome        (6 letters,  Default -> 自动选择)
+  //   4. Gemini        (6 letters,  Default -> 美国)
+  //   5. TikTok        (6 letters,  Default -> 美国)
+  //   6. ChatGPT       (7 letters,  Default -> 美国)
+  //   7. Twitter       (7 letters,  Default -> 香港)
+  //   8. YouTube       (7 letters,  Default -> 香港)
+  //   9. FluxDown      (8 letters,  Default -> 自动选择)
+  //  10. Telegram      (8 letters,  Default -> 新加坡)
+  //  11. Instagram     (9 letters,  Default -> 香港)
+  //  12. Google Photos (12 letters, Default -> 日本)
   //  13. 美国
   //  14. 日本
   //  15. 香港
@@ -521,16 +521,16 @@ const main = (config) => {
   const managedGroups = {
     "广告拦截": true,
     "国内直连": true,
-    "TikTok": true,
-    "Twitter": true,
+    "Chrome": true,
     "Gemini": true,
-    "YouTube": true,
+    "TikTok": true,
     "ChatGPT": true,
-    "Telegram": true,
+    "Twitter": true,
+    "YouTube": true,
     "FluxDown": true,
+    "Telegram": true,
     "Instagram": true,
     "Google Photos": true,
-    "Chrome": true,
     "美国": true,
     "日本": true,
     "香港": true,
@@ -939,18 +939,23 @@ const main = (config) => {
     return group;
   }
 
+  function getServiceNameLen(name) {
+    const letters = String(name || "").replace(/[^a-zA-Z]/g, "").length;
+    return letters > 0 ? letters : String(name || "").replace(/\s+/g, "").length;
+  }
+
   const businessGroups = [
-    createBusinessGroup("TikTok",        ["美国", "日本", "新加坡", "台湾"]),
-    createBusinessGroup("Twitter",       ["香港", "新加坡", "日本", "美国"]),
+    createBusinessGroup("Chrome",        ["自动选择", "香港", "新加坡", "日本", "美国", "台湾", "国内直连"]),
     createBusinessGroup("Gemini",        ["美国", "日本", "新加坡", "台湾"]),
-    createBusinessGroup("YouTube",       ["香港", "台湾", "新加坡", "日本", "美国"]),
+    createBusinessGroup("TikTok",        ["美国", "日本", "新加坡", "台湾"]),
     createBusinessGroup("ChatGPT",       ["美国", "日本", "新加坡", "台湾"]),
-    createBusinessGroup("Telegram",      ["新加坡", "香港", "日本", "台湾", "美国"]),
+    createBusinessGroup("Twitter",       ["香港", "新加坡", "日本", "美国"]),
+    createBusinessGroup("YouTube",       ["香港", "台湾", "新加坡", "日本", "美国"]),
     createBusinessGroup("FluxDown",      ["自动选择", "香港", "新加坡", "日本", "美国", "国内直连"]),
+    createBusinessGroup("Telegram",      ["新加坡", "香港", "日本", "台湾", "美国"]),
     createBusinessGroup("Instagram",     ["香港", "新加坡", "日本", "美国"]),
-    createBusinessGroup("Google Photos", ["日本", "新加坡", "美国", "台湾", "香港"]),
-    createBusinessGroup("Chrome",        ["自动选择", "香港", "新加坡", "日本", "美国", "台湾", "国内直连"])
-  ];
+    createBusinessGroup("Google Photos", ["日本", "新加坡", "美国", "台湾", "香港"])
+  ].sort((a, b) => getServiceNameLen(a.name) - getServiceNameLen(b.name) || a.name.localeCompare(b.name));
 
   const adBlockGroup = {
     "name": "广告拦截",
