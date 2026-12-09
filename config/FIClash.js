@@ -1,11 +1,11 @@
-const main = (config) => {
+function main(config) {
   if (!config || typeof config !== "object") {
     return config;
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.8
-  // (Speed Tuned + Sub-Converter / Worker Compatibility Hardened)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.9
+  // (Speed Tuned + Sub-Converter / FlClash 0.9.x QuickJS Compatible)
   //
   // NOTE FOR FUTURE AI / MAINTAINERS:
   //   Service groups (#3 ~ #12) MUST be ordered strictly by group name length
@@ -1487,4 +1487,4 @@ const main = (config) => {
   ];
 
   return config;
-};
+}
