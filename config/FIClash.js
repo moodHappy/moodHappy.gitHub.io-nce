@@ -4,12 +4,13 @@ const main = (config) => {
   }
 
   // ================================================================
-  // 模式开关（默认完整兼容 Clash / FlClash）
-  //   "mihomo_nested" -> 默认：Clash 完整版，50% 801 + 50% 常规节点轮询（含 hidden 隐藏组）
-  //   "mihomo_flat"   -> 两用折中：保留负载均衡组但对全部节点平权轮询（转 sing-box 不多出常规节点组）
-  //   "singbox_clean" -> 纯 sing-box 导出用：不生成负载均衡及辅助组
+  // 负载均衡模式开关
+  //   "weighted_flat" -> 当前启用：不建「常规节点」组，真实节点直接平铺进负载均衡，
+  //                      自动穿插补齐 801 份数，实现 801 独占 50% 流量
+  //   "flat_equal"    -> 平权轮询：不克隆节点，所有节点 1:1 均分
+  //   "singbox_clean" -> 纯 sing-box 导出用：不生成负载均衡组
   // ================================================================
-  const LB_MODE = "mihomo_nested";
+  const LB_MODE = "weighted_flat";
 
   // 安全引入 MetaCubeX 官方开源去广告二进制规则集（纯静态 .mrs，无代码执行风险）
   const ENABLE_EXTERNAL_ADS_RULESET = true;
@@ -215,9 +216,16 @@ const main = (config) => {
   // 8. Original airport proxies & info-node filtering
   // ================================================================
 
-  const originalProxies = Array.isArray(config["proxies"]) ? config["proxies"] : [];
+  const originalProxies = Array.isArray(config["proxies"]) ? config["proxies"].slice() : [];
+  const proxyObjectMap = {};
+  const usedProxyNames = {};
+
   originalProxies.forEach((proxy) => {
     if (proxy && proxy.udp === undefined) proxy.udp = true;
+    if (proxy && proxy.name) {
+      proxyObjectMap[proxy.name] = proxy;
+      usedProxyNames[proxy.name] = true;
+    }
   });
 
   const infoNodePattern =
@@ -237,8 +245,7 @@ const main = (config) => {
   // 9. Managed groups
   // ================================================================
 
-  const useLoadBalance = LB_MODE === "mihomo_nested" || LB_MODE === "mihomo_flat";
-  const useNestedHelperGroups = LB_MODE === "mihomo_nested";
+  const useLoadBalance = LB_MODE === "weighted_flat" || LB_MODE === "flat_equal";
 
   const managedGroups = {
     "负载均衡": true,
@@ -384,7 +391,7 @@ const main = (config) => {
       .map((item) => renamedMap[item] || item)
       .filter((item) => {
         if (!useLoadBalance && item === "负载均衡") return false;
-        if (!useNestedHelperGroups && (item === "常规节点" || item === "省流节点")) return false;
+        if (item === "常规节点" || item === "省流节点") return false;
         return proxyNameSet[item] || builtinTargets[item] || preservedGroupNameSet[item] || managedGroups[item];
       });
 
@@ -409,10 +416,27 @@ const main = (config) => {
 
 
   // ================================================================
-  // 10b. Load Balance Group
+  // 10b. Load Balance Group（无「常规节点」组，真实节点平铺，801 占 50%）
   // ================================================================
 
-  const extraHelperGroups = [];
+  const outputProxies = originalProxies.slice();
+
+  function cloneProxyForLoadBalance(baseName, copyIndex) {
+    const baseObj = proxyObjectMap[baseName];
+    if (!baseObj) return baseName;
+    let candidate = `${baseName} · ${copyIndex}`;
+    let guard = copyIndex;
+    while (usedProxyNames[candidate]) {
+      guard++;
+      candidate = `${baseName} · ${guard}`;
+    }
+    usedProxyNames[candidate] = true;
+    const cloned = JSON.parse(JSON.stringify(baseObj));
+    cloned.name = candidate;
+    outputProxies.push(cloned);
+    return candidate;
+  }
+
   let loadBalanceGroup = null;
 
   if (useLoadBalance) {
@@ -420,42 +444,76 @@ const main = (config) => {
     const lowCostProxies = proxyNames.filter((name) => lowCostPattern.test(String(name)));
     const regularProxies = proxyNames.filter((name) => !lowCostPattern.test(String(name)));
 
-    if (useNestedHelperGroups && lowCostProxies.length > 0 && regularProxies.length > 0) {
-      extraHelperGroups.push({
-        "name": "常规节点", "type": "load-balance", "strategy": "round-robin",
-        "proxies": regularProxies.slice(), "url": "https://www.gstatic.com/generate_204",
-        "interval": 300, "timeout": 5000, "lazy": true, "max-failed-times": 3,
-        "expected-status": 204, "hidden": true, "icon": builtinIcons["_airport"]
-      });
+    let lbMembers = proxyNames.slice();
 
-      let lowCostTarget = lowCostProxies[0];
-      if (lowCostProxies.length > 1) {
-        extraHelperGroups.push({
-          "name": "省流节点", "type": "url-test", "proxies": lowCostProxies.slice(),
-          "url": "https://www.gstatic.com/generate_204", "interval": 300, "timeout": 5000,
-          "tolerance": 50, "lazy": true, "max-failed-times": 3, "expected-status": 204,
-          "hidden": true, "icon": builtinIcons["_auto"]
-        });
-        lowCostTarget = "省流节点";
+    if (
+      LB_MODE === "weighted_flat" &&
+      lowCostProxies.length > 0 &&
+      regularProxies.length > 0
+    ) {
+      const R = regularProxies.length;
+      const L = lowCostProxies.length;
+
+      let regularReps = 1;
+      let lowReps = 1;
+      if (R % L === 0) {
+        regularReps = 1;
+        lowReps = R / L;
+      } else if (R * L <= 24) {
+        regularReps = L;
+        lowReps = R;
+      } else {
+        regularReps = 1;
+        lowReps = Math.max(1, Math.round(R / L));
       }
 
-      loadBalanceGroup = {
-        "name": "负载均衡", "type": "load-balance", "strategy": "round-robin",
-        "proxies": ["常规节点", lowCostTarget], "url": "https://www.gstatic.com/generate_204",
-        "interval": 300, "timeout": 5000, "lazy": true, "max-failed-times": 3,
-        "expected-status": 204, "icon": builtinIcons["_balance"]
-      };
-    } else {
-      loadBalanceGroup = proxyNames.length > 0
-        ? {
-            "name": "负载均衡", "type": "load-balance", "strategy": "round-robin",
-            "proxies": proxyNames.slice(), "url": "https://www.gstatic.com/generate_204",
-            "interval": 300, "timeout": 5000, "lazy": true, "max-failed-times": 3,
-            "expected-status": 204, "icon": builtinIcons["_balance"]
-          }
-        : { "name": "负载均衡", "type": "select", "proxies": ["REJECT"], "icon": builtinIcons["_balance"] };
+      const regularSlots = [];
+      regularProxies.forEach((name) => {
+        regularSlots.push(name);
+        for (let k = 2; k <= regularReps; k++) {
+          regularSlots.push(cloneProxyForLoadBalance(name, k));
+        }
+      });
+
+      const lowSlots = [];
+      lowCostProxies.forEach((name) => {
+        lowSlots.push(name);
+        for (let k = 2; k <= lowReps; k++) {
+          lowSlots.push(cloneProxyForLoadBalance(name, k));
+        }
+      });
+
+      lbMembers = [];
+      const maxLen = Math.max(regularSlots.length, lowSlots.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (i < regularSlots.length) lbMembers.push(regularSlots[i]);
+        if (i < lowSlots.length) lbMembers.push(lowSlots[i]);
+      }
     }
+
+    loadBalanceGroup = lbMembers.length > 0
+      ? {
+          "name": "负载均衡",
+          "type": "load-balance",
+          "strategy": "round-robin",
+          "proxies": lbMembers,
+          "url": "https://www.gstatic.com/generate_204",
+          "interval": 300,
+          "timeout": 5000,
+          "lazy": true,
+          "max-failed-times": 3,
+          "expected-status": 204,
+          "icon": builtinIcons["_balance"]
+        }
+      : {
+          "name": "负载均衡",
+          "type": "select",
+          "proxies": ["REJECT"],
+          "icon": builtinIcons["_balance"]
+        };
   }
+
+  config["proxies"] = outputProxies;
 
 
   // ================================================================
@@ -626,8 +684,7 @@ const main = (config) => {
     .concat(loadBalanceGroup ? [loadBalanceGroup] : [])
     .concat(businessGroups)
     .concat(regionGroups)
-    .concat([adBlockGroup, domesticDirectGroup])
-    .concat(extraHelperGroups);
+    .concat([adBlockGroup, domesticDirectGroup]);
 
 
   // ================================================================
