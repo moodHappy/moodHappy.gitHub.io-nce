@@ -1,16 +1,6 @@
 /**
  * ============================================================================
- * 以后维护速查（改哪里看这里）：
- *   1. sing-box 语法淘汰 / 大版本升级（DNS、TUN、路由、rule_set、http_clients）
- *      -> 直接搜索并修改：buildSingBoxConfig()
- *   2. sing-box 某个代理协议字段变更（vless / hysteria2 / tuic / anytls / transport 等）
- *      -> 直接搜索并修改：convertProxyToSb()
- *   3. 机场节点链接解析新增或修复（vmess://、vless://、anytls:// 等）
- *      -> 直接搜索并修改：parseLine()
- *   4. Clash .mrs 规则转 sing-box .srs 的 URL 映射规则变更
- *      -> 直接搜索并修改：mapKnownRuleProviderUrlToSrs()
- *   5. FlClash / Mihomo 的策略组、图标、分流规则、广告拦截
- *      -> 不在这个文件里，去改另一份 main(config) 覆写脚本
+ * worker.js — Cloudflare Worker 后端（严格 YAML 转义 + inline 文件名 + 兜底）
  * ============================================================================
  */
 
@@ -36,7 +26,6 @@ async function makeShortId(text) {
     .join('');
 }
 
-// 【可选修改】JustMySocks 流量接口与重置时间计算
 async function fetchJmsUsage(subUrl) {
   try {
     const u = new URL(subUrl);
@@ -251,7 +240,6 @@ export default {
         rules: ['MATCH,节点选择']
       };
 
-      // 调用外部 main(config) 覆写脚本生成最终 Clash 配置
       let finalConfig = baseConfig;
       if (typeof main === 'function') {
         const out = main(baseConfig);
@@ -355,7 +343,6 @@ function isAndroidPackageName(val) {
   return /^(com|org|net|io|cn|me|tv|app|dev|xyz)\.[a-z0-9_]+(\.[a-z0-9_]+)+$/i.test(val) && !/\.(exe|msi|dmg)$/i.test(val);
 }
 
-// 严格 YAML 标量转义，防止以 @ / - 开头、科学计数法格式或保留词导致 Mihomo 解析失败
 function yamlScalar(v) {
   if (v === null || v === undefined) return 'null';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
@@ -567,7 +554,6 @@ function applyTransport(p, netRaw, q, server) {
   }
 }
 
-// 【协议解析入口】未来新增机场协议（如新协议链接）或修改链接参数解析时改这里
 function parseLine(line) {
   if (line.startsWith('vmess://')) {
     const body = line.slice(8).trim();
@@ -718,7 +704,6 @@ function clashRegexToJs(pattern) {
   try { return new RegExp(src, flags); } catch { return null; }
 }
 
-// 【规则集地址转换】Clash .mrs 规则链接自动转 sing-box .srs（规则源仓库改路径时改这里）
 function mapKnownRuleProviderUrlToSrs(url) {
   const u = String(url || '').trim();
   if (!u) return null;
@@ -767,7 +752,6 @@ function parseClashRuleTextToInlineRules(text, behavior = 'classical') {
   return { rules, hasDomain: !!(domain.length || domain_suffix.length || domain_keyword.length), hasIp: !!ip_cidr.length };
 }
 
-// 【sing-box 节点字段修改处】sing-box 淘汰或变更具体代理协议字段（tls/utls/reality/transport/hy2/tuic 等）时改这里
 function convertProxyToSb(p) {
   const t = String(p.type || '').toLowerCase();
   const base = { tag: p.name, server: p.server, server_port: Number(p.port) };
@@ -831,7 +815,6 @@ function mergeConsecutiveRules(rules) {
   return out;
 }
 
-// 【sing-box 核心配置生成处】以后 sing-box 新版本废弃旧语法（DNS/TUN/路由/rule_set/http_clients）主要改这个函数
 async function buildSingBoxConfig(clashConfig) {
   const sbNodes = [], validNodeTags = new Set();
   for (const p of (clashConfig.proxies || [])) {
@@ -924,7 +907,6 @@ async function buildSingBoxConfig(clashConfig) {
       : { action: 'route', outbound: mainSelectorTag };
   };
 
-  // sing-box 1.11+ 路由嗅探与 DNS 劫持规则（格式变化时改这里）
   const rawSbRules = [{ action: 'sniff' }, { protocol: 'dns', action: 'hijack-dns' }];
   let finalOut = mainSelectorTag, finalReject = false;
   for (const rawRule of (clashConfig.rules || [])) {
@@ -977,7 +959,6 @@ async function buildSingBoxConfig(clashConfig) {
   if (usedClients.has('direct-http')) httpClients.push({ tag: 'direct-http' });
   if (usedClients.has('proxy-http')) httpClients.push({ tag: 'proxy-http', detour: mainSelectorTag });
 
-  // 【sing-box 最终模板骨架】DNS、TUN 入站、路由全局字段有变动时直接改下面这个返回对象
   return {
     log: { level: 'warn', timestamp: true },
     ...(httpClients.length ? { http_clients: httpClients } : {}),
