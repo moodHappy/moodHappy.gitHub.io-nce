@@ -4,7 +4,7 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.5 (Pixel/Android Ready)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.6 (Pixel/Android Ready)
   //
   // NOTE FOR FUTURE AI / MAINTAINERS:
   //   Service groups (#3 ~ #12) MUST be ordered strictly by group name length
@@ -124,9 +124,11 @@ const main = (config) => {
 
       "time.*.com",
       "time.*.gov",
+      "time.apple.com",
       "time.*.apple.com",
       "time.android.com",
       "ntp.*.com",
+      "+.ntp.org",
       "+.pool.ntp.org",
 
       "+.stun.*.*",
@@ -165,7 +167,7 @@ const main = (config) => {
     "direct-nameserver": [...domesticNameservers],
 
     "nameserver-policy": {
-      "time.*.com,time.*.gov,time.*.apple.com,time.android.com,ntp.*.com,+.pool.ntp.org,captive.apple.com,+.msftconnecttest.com,+.msftncsi.com,localhost.ptlogin2.qq.com,localhost.sec.qq.com,localhost.work.weixin.qq.com": domesticNameservers,
+      "time.*.com,time.*.gov,time.apple.com,time.*.apple.com,time.android.com,ntp.*.com,+.ntp.org,+.pool.ntp.org,captive.apple.com,+.msftconnecttest.com,+.msftncsi.com,localhost.ptlogin2.qq.com,localhost.sec.qq.com,localhost.work.weixin.qq.com": domesticNameservers,
       "rule-set:PrivateDomain": domesticNameservers,
       "rule-set:CNDomain": domesticNameservers
     }
@@ -499,12 +501,18 @@ const main = (config) => {
     }
   });
 
+  const infoKeywordCore =
+    "官网|网址|域名|发布页|防失联|备用|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|教程|充值|expire|traffic";
+
+  const infoNodePattern = new RegExp("(" + infoKeywordCore + ")", "i");
+  const infoNodeExcludeFilter = "(?i)(" + infoKeywordCore + ")";
+
   const providerNames =
     config["proxy-providers"] && typeof config["proxy-providers"] === "object"
       ? Object.keys(config["proxy-providers"])
       : [];
 
-  // Ensure health-check is enabled on proxy-providers so url-test/region groups work properly
+  // Ensure health-check & info-node exclusion on proxy-providers
   providerNames.forEach((key) => {
     const provider = config["proxy-providers"][key];
     if (provider && typeof provider === "object") {
@@ -517,11 +525,14 @@ const main = (config) => {
       } else if (provider["health-check"]["enable"] === undefined) {
         provider["health-check"]["enable"] = true;
       }
+
+      if (!provider["exclude-filter"]) {
+        provider["exclude-filter"] = infoNodeExcludeFilter;
+      } else if (String(provider["exclude-filter"]).indexOf("官网|网址|域名") === -1) {
+        provider["exclude-filter"] = provider["exclude-filter"] + "`" + infoNodeExcludeFilter;
+      }
     }
   });
-
-  const infoNodePattern =
-    /(官网|网址|域名|发布页|防失联|备用|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|教程|充值|expire|traffic)/i;
 
   const rawProxyNames = [];
   originalProxies.forEach((proxy) => {
@@ -583,7 +594,7 @@ const main = (config) => {
 
 
   // ================================================================
-  // 10. Guaranteed "节点选择" & "自动选择" + Airport Basic Groups
+  // 10. Guaranteed "节点选择" & "自动选择" + Airport Basic Groups (Candidates)
   // ================================================================
 
   function isAutoSelectGroup(name) {
@@ -765,48 +776,9 @@ const main = (config) => {
     preservedGroupNameSet["节点选择"] = true;
   }
 
-  const finalPreservedGroups = [];
-  candidatePreservedGroups.forEach((group) => {
-    const rawGroupProxies = Array.isArray(group.proxies) ? group.proxies : [];
-    const hasUse = Array.isArray(group.use) && group.use.length > 0;
-    if (rawGroupProxies.length === 0 && !hasUse) return;
-
-    const mapped = rawGroupProxies
-      .map((item) => renamedMap[item] || item)
-      .filter((item) => {
-        return (
-          proxyNameSet[item] ||
-          builtinTargets[item] ||
-          preservedGroupNameSet[item] ||
-          managedGroups[item]
-        );
-      });
-
-    if (isMainSelectorGroup(group.name) && (proxyNames.length > 0 || providerNames.length > 0)) {
-      group.proxies = uniqueList(["自动选择"].concat(mapped).concat(proxyNames));
-    } else if (mapped.length > 0 || !hasUse) {
-      group.proxies = uniqueList(mapped);
-    }
-
-    if ((Array.isArray(group.proxies) && group.proxies.length > 0) || hasUse) {
-      finalPreservedGroups.push(group);
-    }
-  });
-
-  function getPreservedRank(group) {
-    if (!group || !group.name) return 99;
-    if (group.name === "节点选择") return 1;
-    if (isMainSelectorGroup(group.name)) return 2;
-    if (group.name === "自动选择") return 3;
-    if (isFailoverGroup(group.name)) return 4;
-    return 5;
-  }
-
-  finalPreservedGroups.sort((a, b) => getPreservedRank(a) - getPreservedRank(b));
-
 
   // ================================================================
-  // 11. Region Groups (With Strict Non-Letter Code Boundaries)
+  // 11. Region Groups & Final Preserved Group Pruning
   // ================================================================
 
   const regionOrder = ["美国", "日本", "香港", "台湾", "新加坡"];
@@ -925,12 +897,93 @@ const main = (config) => {
 
   const availableRegions = regionGroups.map((g) => g.name);
 
-  // Expose the 5 regions at the top of 节点选择 for convenient manual switching
-  finalPreservedGroups.forEach((group) => {
+  // Only actual active groups (existing regions + static service/policy groups) may be referenced
+  const activeManagedSet = {
+    "广告拦截": true,
+    "国内直连": true,
+    "TikTok": true,
+    "Chrome": true,
+    "Gemini": true,
+    "Twitter": true,
+    "YouTube": true,
+    "ChatGPT": true,
+    "Telegram": true,
+    "FluxDown": true,
+    "Instagram": true,
+    "Google Photos": true
+  };
+  availableRegions.forEach((region) => {
+    activeManagedSet[region] = true;
+  });
+
+  // Pass 1: resolve renames, prevent self-reference & dangling region references
+  const draftPreservedGroups = [];
+  const activePreservedSet = {};
+
+  candidatePreservedGroups.forEach((group) => {
+    const rawGroupProxies = Array.isArray(group.proxies) ? group.proxies : [];
+    const hasUse = Array.isArray(group.use) && group.use.length > 0;
+    if (rawGroupProxies.length === 0 && !hasUse) return;
+
+    const mapped = rawGroupProxies
+      .map((item) => renamedMap[item] || item)
+      .filter((item) => {
+        if (!item || item === group.name) return false;
+        return (
+          proxyNameSet[item] ||
+          builtinTargets[item] ||
+          preservedGroupNameSet[item] ||
+          activeManagedSet[item]
+        );
+      });
+
     if (isMainSelectorGroup(group.name) && (proxyNames.length > 0 || providerNames.length > 0)) {
-      group.proxies = uniqueList(["自动选择"].concat(availableRegions).concat(group.proxies || []));
+      group.proxies = uniqueList(
+        ["自动选择"]
+          .concat(availableRegions)
+          .concat(mapped)
+          .concat(proxyNames)
+      );
+    } else if (mapped.length > 0 || !hasUse) {
+      group.proxies = uniqueList(mapped);
+    }
+
+    if ((Array.isArray(group.proxies) && group.proxies.length > 0) || hasUse) {
+      draftPreservedGroups.push(group);
+      activePreservedSet[group.name] = true;
     }
   });
+
+  // Pass 2: prune references to any candidate preserved group that became empty in Pass 1
+  const finalPreservedGroups = [];
+  draftPreservedGroups.forEach((group) => {
+    const hasUse = Array.isArray(group.use) && group.use.length > 0;
+    if (Array.isArray(group.proxies)) {
+      group.proxies = group.proxies.filter((item) => {
+        if (!item || item === group.name) return false;
+        return (
+          proxyNameSet[item] ||
+          builtinTargets[item] ||
+          activePreservedSet[item] ||
+          activeManagedSet[item]
+        );
+      });
+    }
+    if ((Array.isArray(group.proxies) && group.proxies.length > 0) || hasUse) {
+      finalPreservedGroups.push(group);
+    }
+  });
+
+  function getPreservedRank(group) {
+    if (!group || !group.name) return 99;
+    if (group.name === "节点选择") return 1;
+    if (isMainSelectorGroup(group.name)) return 2;
+    if (group.name === "自动选择") return 3;
+    if (isFailoverGroup(group.name)) return 4;
+    return 5;
+  }
+
+  finalPreservedGroups.sort((a, b) => getPreservedRank(a) - getPreservedRank(b));
 
 
   // ================================================================
@@ -1239,7 +1292,7 @@ const main = (config) => {
   config["rules"] = [
 
     // --------------------------------------------------------------
-    // 1. Private / LAN, NTP & Domestic DoH Bootstrap (Zero-loop direct)
+    // 1. Private / LAN, NTP, Domestic DoH Bootstrap & IPv6 Leak Guard
     // --------------------------------------------------------------
     "DOMAIN-SUFFIX,lan,DIRECT",
     "DOMAIN-SUFFIX,local,DIRECT",
@@ -1256,6 +1309,9 @@ const main = (config) => {
     "IP-CIDR,223.5.5.5/32,DIRECT,no-resolve",
     "IP-CIDR,1.12.12.12/32,DIRECT,no-resolve",
     "IP-CIDR,119.29.29.29/32,DIRECT,no-resolve",
+    "IP-CIDR6,::1/128,DIRECT,no-resolve",
+    "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
+    "IP-CIDR6,::/0,REJECT,no-resolve",
 
     // --------------------------------------------------------------
     // 2. Self-Written Ad-Block (Before service & CN rules)
