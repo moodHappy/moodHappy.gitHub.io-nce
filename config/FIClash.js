@@ -680,13 +680,11 @@ const main = (config) => {
     "name": "国内直连", "type": "select", "proxies": ["DIRECT"], "icon": getGroupIcon("国内直连")
   };
 
-  // 将 国内直连 紧跟在 负载均衡 下方，顶部全部为四字中文核心组
   config["proxy-groups"] = finalPreservedGroups
     .concat(loadBalanceGroup ? [loadBalanceGroup] : [])
-    .concat([domesticDirectGroup])
+    .concat([domesticDirectGroup, adBlockGroup])
     .concat(businessGroups)
-    .concat(regionGroups)
-    .concat([adBlockGroup]);
+    .concat(regionGroups);
 
 
   // ================================================================
