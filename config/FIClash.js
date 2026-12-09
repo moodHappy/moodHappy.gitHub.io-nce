@@ -4,7 +4,7 @@ const main = (config) => {
   }
 
   // ================================================================
-  // FlClash / Mihomo Hardened & Self-Contained Override v3.7 (Speed Tuned)
+  // FlClash / Mihomo Hardened & Self-Contained Override v3.6 (Pixel/Android Ready)
   //
   // NOTE FOR FUTURE AI / MAINTAINERS:
   //   Service groups (#3 ~ #12) MUST be ordered strictly by group name length
@@ -55,15 +55,15 @@ const main = (config) => {
 
   config["ipv6"] = false;
 
-  // On-demand process matching: skips costly OS process lookups for early IP/domain rules
-  config["find-process-mode"] = "strict";
+  // Required for Android/Pixel & desktop PROCESS-NAME rules
+  config["find-process-mode"] = "always";
 
-  // Android core forcibly disables keep-alive in Go for battery; Desktop keeps idle sockets alive to prevent stalls
-  config["disable-keep-alive"] = false;
+  // Disable periodic keep-alive probes on Android/Pixel to save cellular & standby battery
+  config["disable-keep-alive"] = true;
 
-  config["keep-alive-interval"] = 15;
+  config["keep-alive-interval"] = 30;
 
-  config["keep-alive-idle"] = 60;
+  config["keep-alive-idle"] = 180;
 
   // All routing/DNS relies on lightweight .mrs rule-providers below (no heavy .dat needed)
   config["geodata-mode"] = false;
@@ -162,16 +162,12 @@ const main = (config) => {
 
     "nameserver": [...foreignNameservers],
 
-    // Fast 1-RTT UDP lookup for proxy node hostnames on cold start / network handoff
-    "proxy-server-nameserver": [
-      "223.5.5.5",
-      "119.29.29.29"
-    ],
+    "proxy-server-nameserver": [...domesticNameservers],
 
     "direct-nameserver": [...domesticNameservers],
 
     "nameserver-policy": {
-      "+.lan,+.local,+.localhost,+.home.arpa,+.in-addr.arpa,+.ip6.arpa,+.stun.*.*,stun.*.*,+.push.apple.com,mesu.apple.com,swscan.apple.com,connectivitycheck.android.com,time.*.com,time.*.gov,time.apple.com,time.*.apple.com,time.android.com,ntp.*.com,+.ntp.org,+.pool.ntp.org,captive.apple.com,+.msftconnecttest.com,+.msftncsi.com,localhost.ptlogin2.qq.com,localhost.sec.qq.com,localhost.work.weixin.qq.com": domesticNameservers,
+      "time.*.com,time.*.gov,time.apple.com,time.*.apple.com,time.android.com,ntp.*.com,+.ntp.org,+.pool.ntp.org,captive.apple.com,+.msftconnecttest.com,+.msftncsi.com,localhost.ptlogin2.qq.com,localhost.sec.qq.com,localhost.work.weixin.qq.com": domesticNameservers,
       "rule-set:PrivateDomain": domesticNameservers,
       "rule-set:CNDomain": domesticNameservers
     }
@@ -189,8 +185,8 @@ const main = (config) => {
 
     "device": "FlClash",
 
-    // Kernel TCP stack + gVisor UDP stack: much higher TCP throughput & lower CPU than pure gvisor
-    "stack": "mixed",
+    // Cross-platform safest (ideal for Android Pixel VpnService)
+    "stack": "gvisor",
 
     "dns-hijack": [
       "any:53",
@@ -204,11 +200,8 @@ const main = (config) => {
     // Prevents leaks and enables DNS hijacking on Android
     "strict-route": true,
 
-    // Higher payload efficiency than 1400 while avoiding jumbo-frame (9000) blackholes on Android/cellular
-    "mtu": 1480,
-
-    // Generic Segmentation Offload on Linux (harmlessly ignored on other platforms)
-    "gso": true,
+    // 1400 avoids UDP/QUIC fragmentation on 5G/4G cellular networks while staying fast on Wi-Fi
+    "mtu": 1400,
 
     "inet4-address": [
       "198.19.0.1/30"
@@ -519,37 +512,18 @@ const main = (config) => {
       ? Object.keys(config["proxy-providers"])
       : [];
 
-  // Ensure lightweight HTTP 204 health-check & info-node exclusion on proxy-providers
+  // Ensure health-check & info-node exclusion on proxy-providers
   providerNames.forEach((key) => {
     const provider = config["proxy-providers"][key];
     if (provider && typeof provider === "object") {
       if (!provider["health-check"] || typeof provider["health-check"] !== "object") {
         provider["health-check"] = {
           "enable": true,
-          "url": "http://www.gstatic.com/generate_204",
-          "interval": 300,
-          "timeout": 2500,
-          "lazy": true
+          "url": "https://www.gstatic.com/generate_204",
+          "interval": 300
         };
-      } else {
-        if (provider["health-check"]["enable"] === undefined) {
-          provider["health-check"]["enable"] = true;
-        }
-        if (
-          !provider["health-check"]["url"] ||
-          provider["health-check"]["url"] === "https://www.gstatic.com/generate_204"
-        ) {
-          provider["health-check"]["url"] = "http://www.gstatic.com/generate_204";
-        }
-        if (
-          provider["health-check"]["timeout"] === undefined ||
-          provider["health-check"]["timeout"] > 2500
-        ) {
-          provider["health-check"]["timeout"] = 2500;
-        }
-        if (provider["health-check"]["lazy"] === undefined) {
-          provider["health-check"]["lazy"] = true;
-        }
+      } else if (provider["health-check"]["enable"] === undefined) {
+        provider["health-check"]["enable"] = true;
       }
 
       if (!provider["exclude-filter"]) {
@@ -680,32 +654,36 @@ const main = (config) => {
     return result;
   }
 
-  const fastUrlTestOpts = {
-    "url": "http://www.gstatic.com/generate_204",
-    "interval": 300,
-    "timeout": 2500,
-    "tolerance": 30,
-    "lazy": true,
-    "max-failed-times": 2,
-    "expected-status": 204
-  };
-
   function createAutoTestGroup(name) {
     if (proxyNames.length > 0) {
-      return Object.assign({
+      return {
         "name": name,
         "type": "url-test",
         "proxies": proxyNames.slice(),
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 300,
+        "timeout": 5000,
+        "tolerance": 50,
+        "lazy": true,
+        "max-failed-times": 3,
+        "expected-status": 204,
         "icon": builtinIcons["_auto"]
-      }, fastUrlTestOpts);
+      };
     }
     if (providerNames.length > 0) {
-      return Object.assign({
+      return {
         "name": name,
         "type": "url-test",
         "use": providerNames.slice(),
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 300,
+        "timeout": 5000,
+        "tolerance": 50,
+        "lazy": true,
+        "max-failed-times": 3,
+        "expected-status": 204,
         "icon": builtinIcons["_auto"]
-      }, fastUrlTestOpts);
+      };
     }
     return {
       "name": name,
@@ -880,18 +858,32 @@ const main = (config) => {
     let group = null;
 
     if (nodes && nodes.length > 0) {
-      group = Object.assign({
+      group = {
         "name": region,
         "type": "url-test",
-        "proxies": nodes
-      }, fastUrlTestOpts);
+        "proxies": nodes,
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 300,
+        "timeout": 5000,
+        "tolerance": 50,
+        "lazy": true,
+        "max-failed-times": 3,
+        "expected-status": 204
+      };
     } else if (proxyNames.length === 0 && providerNames.length > 0) {
-      group = Object.assign({
+      group = {
         "name": region,
         "type": "url-test",
         "use": providerNames.slice(),
-        "filter": regionFilterPatterns[region]
-      }, fastUrlTestOpts);
+        "filter": regionFilterPatterns[region],
+        "url": "https://www.gstatic.com/generate_204",
+        "interval": 300,
+        "timeout": 5000,
+        "tolerance": 50,
+        "lazy": true,
+        "max-failed-times": 3,
+        "expected-status": 204
+      };
     }
 
     if (!group) return;
@@ -1280,9 +1272,11 @@ const main = (config) => {
     "supersonicads.com"
   ];
 
-  // Single non-capturing compiled RE2 regex (avoids 3 sequential regex evaluations per connection)
+  // High-confidence regexes (avoids broad ^ad. / ^ads. to prevent false positives)
   const adBlockRegexes = [
-    "^(?:ad(?:service|server|click|track|sdk|vert)[0-9]*\\.|mobads(?:-logs|-pre-config)?\\.|pangolin-sdk-)"
+    "^ad(service|server|click|track|sdk|vert)[0-9]*\\.",
+    "^mobads(-logs|-pre-config)?\\.",
+    "^pangolin-sdk-"
   ];
 
   const adBlockRules = []
@@ -1298,7 +1292,7 @@ const main = (config) => {
   config["rules"] = [
 
     // --------------------------------------------------------------
-    // 1. Private / LAN, NTP, Domestic DNS Bootstrap & IPv6 Leak Guard
+    // 1. Private / LAN, NTP, Domestic DoH Bootstrap & IPv6 Leak Guard
     // --------------------------------------------------------------
     "DOMAIN-SUFFIX,lan,DIRECT",
     "DOMAIN-SUFFIX,local,DIRECT",
@@ -1318,8 +1312,6 @@ const main = (config) => {
     "IP-CIDR6,::1/128,DIRECT,no-resolve",
     "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
     "IP-CIDR6,::/0,REJECT,no-resolve",
-    "RULE-SET,PrivateDomain,DIRECT",
-    "RULE-SET,PrivateIP,DIRECT,no-resolve",
 
     // --------------------------------------------------------------
     // 2. Self-Written Ad-Block (Before service & CN rules)
@@ -1337,12 +1329,12 @@ const main = (config) => {
     // --------------------------------------------------------------
     // 4. FluxDown (Before CN rules so downloads obey FluxDown group)
     // --------------------------------------------------------------
-    "DOMAIN-SUFFIX,fluxdown.com,FluxDown",
     "PROCESS-NAME,com.fluxdown.app,FluxDown",
     "PROCESS-NAME,fluxdown,FluxDown",
     "PROCESS-NAME,FluxDown,FluxDown",
     "PROCESS-NAME,fluxdown.exe,FluxDown",
     "PROCESS-NAME,FluxDown.exe,FluxDown",
+    "DOMAIN-SUFFIX,fluxdown.com,FluxDown",
 
     // --------------------------------------------------------------
     // 5. TikTok
@@ -1416,10 +1408,12 @@ const main = (config) => {
     "DOMAIN-SUFFIX,photospicker.googleapis.com,Google Photos",
 
     // --------------------------------------------------------------
-    // 13. Essential Domestic & Telegram IP Rules (.mrs)
+    // 13. Essential Domestic & Private Rules (.mrs)
     // --------------------------------------------------------------
+    "RULE-SET,PrivateDomain,DIRECT",
     "RULE-SET,CNDomain,国内直连",
     "RULE-SET,TelegramIP,Telegram,no-resolve",
+    "RULE-SET,PrivateIP,DIRECT,no-resolve",
     "RULE-SET,CNIP,国内直连,no-resolve",
 
     // --------------------------------------------------------------
