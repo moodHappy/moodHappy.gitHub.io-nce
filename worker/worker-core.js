@@ -1,9 +1,3 @@
-/**
- * ============================================================================
- * worker.js — Cloudflare Worker 后端（严格 YAML 转义 + inline 文件名 + 兜底）
- * ============================================================================
- */
-
 const NODE_LINK_RE = /^(vmess|vless|trojan|ss|hy2|hysteria2|tuic|anytls):\/\//i;
 const INFO_NODE_RE = /(官网|网址|套餐|流量|剩余|到期|过期|重置|续费|通知|公告|客服|群组|频道|异常|失联|订阅|说明|邀请|返利|维护|expire|traffic)/i;
 const CORS_HEADERS = {
@@ -231,28 +225,13 @@ export default {
 
       const allNames = proxies.map(p => p.name);
       const baseConfig = {
-        mode: 'rule',
         proxies,
         'proxy-groups': [
           { name: '节点选择', type: 'select', proxies: ['自动选择', ...allNames] },
           { name: '自动选择', type: 'url-test', proxies: [...allNames] }
-        ],
-        rules: ['MATCH,节点选择']
+        ]
       };
-
-      let finalConfig = baseConfig;
-      if (typeof main === 'function') {
-        const out = main(baseConfig);
-        if (out && typeof out === 'object') {
-          finalConfig = out;
-        }
-      }
-      if (!Array.isArray(finalConfig['proxy-groups']) || !finalConfig['proxy-groups'].length) {
-        finalConfig['proxy-groups'] = baseConfig['proxy-groups'];
-      }
-      if (!Array.isArray(finalConfig.rules) || !finalConfig.rules.length) {
-        finalConfig.rules = baseConfig.rules;
-      }
+      const finalConfig = main(baseConfig);
 
       const respHeaders = new Headers();
       if (subUserInfoHeader) respHeaders.set('subscription-userinfo', subUserInfoHeader);
@@ -275,12 +254,10 @@ export default {
           });
         }
         respHeaders.set('content-type', 'application/json; charset=utf-8');
-        respHeaders.set('content-disposition', 'inline; filename="Worker-Sub.json"');
         return new Response(JSON.stringify(sbConfig, null, 2), { status: 200, headers: respHeaders });
       } else {
         const yamlContent = toYaml(finalConfig);
         respHeaders.set('content-type', 'text/yaml; charset=utf-8');
-        respHeaders.set('content-disposition', 'inline; filename="Worker-Sub.yaml"');
         return new Response(yamlContent, { status: 200, headers: respHeaders });
       }
     } catch (err) {
@@ -348,14 +325,7 @@ function yamlScalar(v) {
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'number') return Number.isFinite(v) ? String(v) : '0';
   const s = String(v);
-  if (
-    s === '' ||
-    /^(true|false|yes|no|on|off|y|n|null|~)$/i.test(s) ||
-    /^[+-]?(\d+(\.\d+)?([eE][+-]?\d+)?|0[xXoObB][0-9a-fA-F_]+|\.inf|\.nan)$/i.test(s) ||
-    !/^[a-zA-Z_][a-zA-Z0-9._/:@-]*$/.test(s) ||
-    s.includes(': ') ||
-    s.includes('#')
-  ) {
+  if (s === '' || /^(true|false|yes|no|null|~)$/i.test(s) || /^[+-]?\d+(\.\d+)?$/.test(s) || !/^[a-zA-Z0-9._/:@-]+$/.test(s) || s.includes(': ') || s.includes('#')) {
     return JSON.stringify(s);
   }
   return s;
@@ -655,15 +625,15 @@ function parseLine(line) {
   if (line.startsWith('ss://')) {
     const hashIdx = line.indexOf('#');
     const name = hashIdx !== -1 ? cleanInvisible(safeDecode(line.slice(hashIdx + 1))) : '';
-    const mainPart = (hashIdx !== -1 ? line.slice(5, hashIdx) : line.slice(5)).split('?')[0];
+    const main = (hashIdx !== -1 ? line.slice(5, hashIdx) : line.slice(5)).split('?')[0];
     let method = '', password = '', server = '', port = 443;
-    const atIdx = mainPart.lastIndexOf('@');
+    const atIdx = main.lastIndexOf('@');
     if (atIdx !== -1) {
-      const info = mainPart.slice(0, atIdx).includes(':') ? safeDecode(mainPart.slice(0, atIdx)) : b64DecodeUtf8(mainPart.slice(0, atIdx));
+      const info = main.slice(0, atIdx).includes(':') ? safeDecode(main.slice(0, atIdx)) : b64DecodeUtf8(main.slice(0, atIdx));
       const c = info.indexOf(':'); method = info.slice(0, c); password = info.slice(c + 1);
-      ({ server, port } = splitHostPort(mainPart.slice(atIdx + 1)));
+      ({ server, port } = splitHostPort(main.slice(atIdx + 1)));
     } else {
-      const raw = b64DecodeUtf8(mainPart); const rAt = raw.lastIndexOf('@');
+      const raw = b64DecodeUtf8(main); const rAt = raw.lastIndexOf('@');
       const info = raw.slice(0, rAt); const c = info.indexOf(':');
       method = info.slice(0, c); password = info.slice(c + 1);
       ({ server, port } = splitHostPort(raw.slice(rAt + 1)));
@@ -703,7 +673,6 @@ function clashRegexToJs(pattern) {
   src = src.replace(/\(\?[msu-]+\)/g, '');
   try { return new RegExp(src, flags); } catch { return null; }
 }
-
 function mapKnownRuleProviderUrlToSrs(url) {
   const u = String(url || '').trim();
   if (!u) return null;
@@ -719,7 +688,6 @@ function mapKnownRuleProviderUrlToSrs(url) {
   }
   return null;
 }
-
 function parseClashRuleTextToInlineRules(text, behavior = 'classical') {
   const domain = [], domain_suffix = [], domain_keyword = [], domain_regex = [], ip_cidr = [];
   for (const raw of String(text || '').split(/\r?\n/)) {
@@ -751,7 +719,6 @@ function parseClashRuleTextToInlineRules(text, behavior = 'classical') {
   if (ip_cidr.length) rules.push({ ip_cidr });
   return { rules, hasDomain: !!(domain.length || domain_suffix.length || domain_keyword.length), hasIp: !!ip_cidr.length };
 }
-
 function convertProxyToSb(p) {
   const t = String(p.type || '').toLowerCase();
   const base = { tag: p.name, server: p.server, server_port: Number(p.port) };
@@ -796,7 +763,6 @@ function convertProxyToSb(p) {
   if (t === 'anytls') return { type: 'anytls', ...base, password: p.password, tls: buildTls(true) };
   return null;
 }
-
 function mergeConsecutiveRules(rules) {
   const mergeableKeys = ['domain', 'domain_suffix', 'domain_keyword', 'domain_regex', 'ip_cidr', 'process_name', 'package_name'];
   const out = [];
@@ -854,7 +820,7 @@ async function buildSingBoxConfig(clashConfig) {
   for (const item of groupMap.values()) {
     const g = item.raw, gt = String(g.type || 'select').toLowerCase();
     if (gt === 'url-test' || gt === 'fallback' || gt === 'load-balance') {
-      sbGroups.push({ type: 'urltest', tag: g.name, outbounds: item.cleaned, url: g.url || 'http://www.gstatic.com/generate_204', interval: `${Number(g.interval) > 0 ? Number(g.interval) : 300}s`, tolerance: typeof g.tolerance === 'number' ? g.tolerance : 30 });
+      sbGroups.push({ type: 'urltest', tag: g.name, outbounds: item.cleaned, url: g.url || 'https://www.gstatic.com/generate_204', interval: `${Number(g.interval) > 0 ? Number(g.interval) : 300}s`, tolerance: typeof g.tolerance === 'number' ? g.tolerance : 50 });
     } else {
       if (!firstSelector) firstSelector = g.name;
       sbGroups.push({ type: 'selector', tag: g.name, outbounds: item.cleaned, default: item.cleaned[0] });
