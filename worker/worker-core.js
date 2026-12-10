@@ -191,6 +191,7 @@ export default {
 
       for (const p of rawProxies) {
         if (!p || !p.server || !p.port) continue;
+        normalizeLegacyProxyFields(p);
         if (forceSkipCert && (p.tls === true || ['trojan', 'hysteria2', 'tuic', 'anytls'].includes(p.type))) {
           p['skip-cert-verify'] = true;
         }
@@ -267,8 +268,44 @@ export default {
   }
 };
 
+function normalizeLegacyProxyFields(p) {
+  if (!p || typeof p !== 'object') return p;
+  if (p['ws-path'] !== undefined) {
+    const wp = p['ws-path'] === null ? '' : String(p['ws-path']).trim();
+    if (wp) {
+      if (!p['ws-opts'] || typeof p['ws-opts'] !== 'object') p['ws-opts'] = {};
+      if (!p['ws-opts'].path) p['ws-opts'].path = normalizeWsPath(wp);
+    }
+    delete p['ws-path'];
+  }
+  if (p['ws-headers'] !== undefined) {
+    const wh = p['ws-headers'];
+    if (wh && typeof wh === 'object' && Object.keys(wh).length) {
+      if (!p['ws-opts'] || typeof p['ws-opts'] !== 'object') p['ws-opts'] = {};
+      if (!p['ws-opts'].headers || typeof p['ws-opts'].headers !== 'object') {
+        p['ws-opts'].headers = { ...wh };
+      } else {
+        p['ws-opts'].headers = { ...wh, ...p['ws-opts'].headers };
+      }
+    }
+    delete p['ws-headers'];
+  }
+  if (p['grpc-service-name'] !== undefined) {
+    const gs = p['grpc-service-name'] === null ? '' : String(p['grpc-service-name']).trim();
+    if (gs) {
+      if (!p['grpc-opts'] || typeof p['grpc-opts'] !== 'object') p['grpc-opts'] = {};
+      if (!p['grpc-opts']['grpc-service-name']) p['grpc-opts']['grpc-service-name'] = gs;
+    }
+    delete p['grpc-service-name'];
+  }
+  return p;
+}
+
 function sanitizeClashForConcord(cfg) {
   if (!cfg || typeof cfg !== 'object') return cfg;
+  if (Array.isArray(cfg.proxies)) {
+    for (const p of cfg.proxies) normalizeLegacyProxyFields(p);
+  }
   if (cfg.tun && typeof cfg.tun === 'object') {
     delete cfg.tun['auto-redirect'];
     delete cfg.tun['auto-redir'];
@@ -682,7 +719,7 @@ function parseTextToProxies(text) {
   if (!trimmed) return list;
   if (/^proxies\s*:/m.test(trimmed)) {
     for (const item of extractProxiesFromClashYaml(trimmed)) {
-      if (item && item.server && item.port) list.push({ ...item, server: stripBrackets(item.server), port: parsePort(item.port, 443) });
+      if (item && item.server && item.port) list.push(normalizeLegacyProxyFields({ ...item, server: stripBrackets(item.server), port: parsePort(item.port, 443) }));
     }
     if (list.length) return list;
   }
@@ -690,7 +727,7 @@ function parseTextToProxies(text) {
   if (!content.includes('://')) { try { content = b64DecodeUtf8(content); } catch {} }
   if (/^proxies\s*:/m.test(content)) {
     for (const item of extractProxiesFromClashYaml(content)) {
-      if (item && item.server && item.port) list.push({ ...item, server: stripBrackets(item.server), port: parsePort(item.port, 443) });
+      if (item && item.server && item.port) list.push(normalizeLegacyProxyFields({ ...item, server: stripBrackets(item.server), port: parsePort(item.port, 443) }));
     }
     if (list.length) return list;
   }
