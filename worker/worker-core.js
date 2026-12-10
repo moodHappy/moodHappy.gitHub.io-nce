@@ -256,7 +256,8 @@ export default {
         respHeaders.set('content-type', 'application/json; charset=utf-8');
         return new Response(JSON.stringify(sbConfig, null, 2), { status: 200, headers: respHeaders });
       } else {
-        const yamlContent = toYaml(finalConfig);
+        const clashConfig = sanitizeClashForConcord(finalConfig);
+        const yamlContent = toYaml(clashConfig);
         respHeaders.set('content-type', 'text/yaml; charset=utf-8');
         return new Response(yamlContent, { status: 200, headers: respHeaders });
       }
@@ -265,6 +266,28 @@ export default {
     }
   }
 };
+
+function sanitizeClashForConcord(cfg) {
+  if (!cfg || typeof cfg !== 'object') return cfg;
+  if (cfg.tun && typeof cfg.tun === 'object') {
+    delete cfg.tun['auto-redirect'];
+    delete cfg.tun['auto-redir'];
+    delete cfg.tun['auto-redirect-input-mark'];
+    delete cfg.tun['auto-redirect-output-mark'];
+    delete cfg.tun['route-address-set'];
+    delete cfg.tun['route-exclude-address-set'];
+  }
+  delete cfg['external-ui'];
+  delete cfg['external-ui-url'];
+  if (cfg['rule-providers'] && typeof cfg['rule-providers'] === 'object') {
+    for (const rp of Object.values(cfg['rule-providers'])) {
+      if (rp && typeof rp === 'object') {
+        delete rp['path-in-bundle'];
+      }
+    }
+  }
+  return cfg;
+}
 
 function cleanInvisible(str) {
   return String(str || '').replace(/[\u200b-\u200f\u202a-\u202e\ufeff\x00-\x1f\x7f]/g, '').trim();
