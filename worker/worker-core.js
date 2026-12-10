@@ -231,7 +231,7 @@ export default {
           { name: '自动选择', type: 'url-test', proxies: [...allNames] }
         ]
       };
-      const finalConfig = main(baseConfig);
+      const finalConfig = typeof main === 'function' ? main(baseConfig) : baseConfig;
 
       const respHeaders = new Headers();
       if (subUserInfoHeader) respHeaders.set('subscription-userinfo', subUserInfoHeader);
@@ -560,6 +560,8 @@ function parseLine(line) {
     if (hasTls) p.tls = true;
     applyTransport(p, q.get('type') || 'tcp', q, server);
     if (q.get('flow') && p.network === 'tcp') p.flow = q.get('flow');
+    const enc = cleanInvisible(q.get('encryption') || '');
+    if (enc && enc.toLowerCase() !== 'none') p.encryption = enc;
     if (hasTls) {
       p.servername = cleanInvisible(q.get('sni') || q.get('host') || (!isIpAddress(server) ? server : ''));
       const fp = normalizeClientFingerprint(q.get('fp'), sec === 'reality');
@@ -567,7 +569,16 @@ function parseLine(line) {
       const alpn = parseListParam(safeDecode(q.get('alpn') || ''));
       if (alpn.length) p.alpn = alpn;
       if (hasSkipCertParam(q)) p['skip-cert-verify'] = true;
-      if (sec === 'reality') p['reality-opts'] = { 'public-key': cleanInvisible(q.get('pbk') || ''), 'short-id': cleanInvisible(q.get('sid') || '') };
+      if (sec === 'reality') {
+        const realityOpts = {
+          'public-key': cleanInvisible(q.get('pbk') || ''),
+          'short-id': cleanInvisible(q.get('sid') || '')
+        };
+        if (q.get('pqv') || isTruthyParam(q.get('support-x25519mlkem768'))) {
+          realityOpts['support-x25519mlkem768'] = true;
+        }
+        p['reality-opts'] = realityOpts;
+      }
     }
     return p;
   }
@@ -625,15 +636,15 @@ function parseLine(line) {
   if (line.startsWith('ss://')) {
     const hashIdx = line.indexOf('#');
     const name = hashIdx !== -1 ? cleanInvisible(safeDecode(line.slice(hashIdx + 1))) : '';
-    const main = (hashIdx !== -1 ? line.slice(5, hashIdx) : line.slice(5)).split('?')[0];
+    const mainPart = (hashIdx !== -1 ? line.slice(5, hashIdx) : line.slice(5)).split('?')[0];
     let method = '', password = '', server = '', port = 443;
-    const atIdx = main.lastIndexOf('@');
+    const atIdx = mainPart.lastIndexOf('@');
     if (atIdx !== -1) {
-      const info = main.slice(0, atIdx).includes(':') ? safeDecode(main.slice(0, atIdx)) : b64DecodeUtf8(main.slice(0, atIdx));
+      const info = mainPart.slice(0, atIdx).includes(':') ? safeDecode(mainPart.slice(0, atIdx)) : b64DecodeUtf8(mainPart.slice(0, atIdx));
       const c = info.indexOf(':'); method = info.slice(0, c); password = info.slice(c + 1);
-      ({ server, port } = splitHostPort(main.slice(atIdx + 1)));
+      ({ server, port } = splitHostPort(mainPart.slice(atIdx + 1)));
     } else {
-      const raw = b64DecodeUtf8(main); const rAt = raw.lastIndexOf('@');
+      const raw = b64DecodeUtf8(mainPart); const rAt = raw.lastIndexOf('@');
       const info = raw.slice(0, rAt); const c = info.indexOf(':');
       method = info.slice(0, c); password = info.slice(c + 1);
       ({ server, port } = splitHostPort(raw.slice(rAt + 1)));
