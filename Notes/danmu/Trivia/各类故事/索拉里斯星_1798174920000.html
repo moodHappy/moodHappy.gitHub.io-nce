@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>索拉里斯星 | SOLARIS — 斯坦尼斯瓦夫·莱姆的宇宙之镜</title>
+    <style>
+        :root {
+            --bg-deep: #03070e;
+            --bg-panel: rgba(10, 20, 35, 0.72);
+            --bg-panel-hover: rgba(16, 32, 54, 0.88);
+            --accent-cyan: #48cae4;
+            --accent-amber: #e09f3e;
+            --accent-crimson: #9e2a2b;
+            --text-main: #e2e8f0;
+            --text-muted: #94a3b8;
+            --border-glow: rgba(72, 202, 228, 0.25);
+            --font-sans: "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            --font-serif: "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+            background-color: var(--bg-deep);
+            color: var(--text-main);
+            font-family: var(--font-sans);
+            line-height: 1.75;
+        }
+
+        body {
+            overflow-x: hidden;
+            position: relative;
+        }
+
+        /* 动态海洋背景画布 */
+        #solaris-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: -1;
+            pointer-events: none;
+        }
+
+        /* 顶部导航栏 */
+        header {
+            position: fixed;
+            top: 0;
+            width: 100%;
+            z-index: 1000;
+            background: rgba(3, 7, 14, 0.75);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.3s ease;
+        }
+
+        .nav-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .logo {
+            font-size: 1.25rem;
+            font-weight: 700;
+            letter-spacing: 0.2em;
+            color: var(--accent-cyan);
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        .logo span {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            letter-spacing: 0.1em;
+            font-weight: 400;
+        }
+
+        nav ul {
+            display: flex;
+            list-style: none;
+            gap: 2rem;
+        }
+
+        nav a {
+            color: var(--text-muted);
+            text-decoration: none;
+            font-size: 0.92rem;
+            letter-spacing: 0.05em;
+            transition: color 0.3s ease;
+            position: relative;
+        }
+
+        nav a:hover, nav a.active {
+            color: var(--accent-cyan);
+        }
+
+        nav a::after {
+            content: '';
+            position: absolute;
+            bottom: -4px;
+            left: 0;
+            width: 0;
+            height: 2px;
+            background: var(--accent-cyan);
+            transition: width 0.3s ease;
+        }
+
+        nav a:hover::after, nav a.active::after {
+            width: 100%;
+        }
+
+        .menu-toggle {
+            display: none;
+            background: none;
+            border: 1px solid var(--border-glow);
+            color: var(--text-main);
+            padding: 0.4rem 0.7rem;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        /* 通用布局容器 */
+        section {
+            max-width: 1120px;
+            margin: 0 auto;
+            padding: 6rem 2rem;
+        }
+
+        .section-header {
+            margin-bottom: 3.5rem;
+            text-align: center;
+        }
+
+        .section-tag {
+            display: inline-block;
+            font-size: 0.78rem;
+            letter-spacing: 0.25em;
+            text-transform: uppercase;
+            color: var(--accent-amber);
+            margin-bottom: 0.6rem;
+        }
+
+        .section-title {
+            font-family: var(--font-serif);
+            font-size: 2.3rem;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: 0.06em;
+        }
+
+        .section-subtitle {
+            color: var(--text-muted);
+            max-width: 650px;
+            margin: 0.8rem auto 0;
+            font-size: 1rem;
+        }
+
+        /* 英雄区 Hero */
+        #hero {
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding-top: 5rem;
+            position: relative;
+        }
+
+        .planet-orb {
+            width: 180px;
+            height: 180px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 35% 35%, #48cae4 0%, #023e8a 45%, #03070e 85%);
+            box-shadow: 0 0 60px rgba(72, 202, 228, 0.35), inset -20px -20px 40px rgba(0, 0, 0, 0.85);
+            margin-bottom: 2.5rem;
+            position: relative;
+            animation: floatOrb 8s ease-in-out infinite;
+        }
+
+        .planet-orb::before {
+            content: '';
+            position: absolute;
+            inset: -14px;
+            border-radius: 50%;
+            border: 1px solid rgba(224, 159, 62, 0.3);
+            border-top-color: transparent;
+            border-bottom-color: transparent;
+            animation: spinRing 18s linear infinite;
+        }
+
+        @keyframes floatOrb {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-14px); }
+        }
+
+        @keyframes spinRing {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        .hero-title {
+            font-family: var(--font-serif);
+            font-size: clamp(2.8rem, 6vw, 4.8rem);
+            letter-spacing: 0.25em;
+            margin-bottom: 0.6rem;
+            background: linear-gradient(135deg, #ffffff 30%, #48cae4 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .hero-en {
+            font-size: 1.1rem;
+            letter-spacing: 0.45em;
+            color: var(--accent-amber);
+            margin-bottom: 2rem;
+            text-transform: uppercase;
+        }
+
+        .hero-desc {
+            max-width: 720px;
+            font-size: 1.12rem;
+            color: #cbd5e1;
+            margin-bottom: 2.5rem;
+        }
+
+        .hero-meta {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 1.5rem;
+            margin-bottom: 2.8rem;
+            font-size: 0.88rem;
+            color: var(--text-muted);
+        }
+
+        .hero-meta span {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 0.4rem 1rem;
+            border-radius: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .cta-btn {
+            display: inline-block;
+            padding: 0.9rem 2.4rem;
+            border: 1px solid var(--accent-cyan);
+            color: var(--accent-cyan);
+            text-decoration: none;
+            border-radius: 4px;
+            letter-spacing: 0.15em;
+            font-size: 0.95rem;
+            background: rgba(72, 202, 228, 0.08);
+            transition: all 0.3s ease;
+        }
+
+        .cta-btn:hover {
+            background: var(--accent-cyan);
+            color: #03070e;
+            box-shadow: 0 0 25px rgba(72, 202, 228, 0.45);
+        }
+
+        /* 卡片通用样式 */
+        .glass-card {
+            background: var(--bg-panel);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 10px;
+            padding: 2rem;
+            transition: transform 0.3s ease, border-color 0.3s ease, background 0.3s ease;
+        }
+
+        .glass-card:hover {
+            transform: translateY(-4px);
+            border-color: var(--border-glow);
+            background: var(--bg-panel-hover);
+        }
+
+        /* 故事梗概时间线 */
+        .timeline {
+            position: relative;
+            max-width: 880px;
+            margin: 0 auto;
+            padding-left: 2.5rem;
+            border-left: 2px solid rgba(72, 202, 228, 0.25);
+        }
+
+        .timeline-item {
+            position: relative;
+            margin-bottom: 2.5rem;
+        }
+
+        .timeline-item:last-child {
+            margin-bottom: 0;
+        }
+
+        .timeline-dot {
+            position: absolute;
+            left: -3.05rem;
+            top: 0.35rem;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--bg-deep);
+            border: 3px solid var(--accent-cyan);
+            box-shadow: 0 0 12px var(--accent-cyan);
+        }
+
+        .timeline-chapter {
+            font-size: 0.82rem;
+            color: var(--accent-amber);
+            letter-spacing: 0.15em;
+            margin-bottom: 0.3rem;
+        }
+
+        .timeline-title {
+            font-family: var(--font-serif);
+            font-size: 1.35rem;
+            color: #fff;
+            margin-bottom: 0.8rem;
+        }
+
+        .timeline-text {
+            color: #cbd5e1;
+            font-size: 0.98rem;
+        }
+
+        /* 角色网格 */
+        .characters-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+            gap: 1.8rem;
+        }
+
+        .char-role {
+            font-size: 0.8rem;
+            color: var(--accent-cyan);
+            letter-spacing: 0.12em;
+            margin-bottom: 0.4rem;
+        }
+
+        .char-name {
+            font-family: var(--font-serif);
+            font-size: 1.45rem;
+            color: #fff;
+            margin-bottom: 0.2rem;
+        }
+
+        .char-en {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-bottom: 1rem;
+            display: block;
+        }
+
+        .char-desc {
+            font-size: 0.95rem;
+            color: #cbd5e1;
+        }
+
+        /* 索拉里斯学交互面板 */
+        .tabs-container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 0.8rem;
+            margin-bottom: 2.2rem;
+        }
+
+        .tab-btn {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            color: var(--text-muted);
+            padding: 0.75rem 1.5rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.95rem;
+            font-family: var(--font-sans);
+            transition: all 0.3s ease;
+        }
+
+        .tab-btn:hover {
+            color: #fff;
+            border-color: var(--accent-cyan);
+        }
+
+        .tab-btn.active {
+            background: rgba(72, 202, 228, 0.15);
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+            box-shadow: 0 0 15px rgba(72, 202, 228, 0.2);
+        }
+
+        .tab-content {
+            display: none;
+            animation: fadeIn 0.4s ease;
+        }
+
+        .tab-content.active {
+            display: grid;
+            grid-template-columns: 1fr 1.2fr;
+            gap: 2.5rem;
+            align-items: center;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .phenomenon-visual {
+            background: radial-gradient(circle at center, rgba(72, 202, 228, 0.18), rgba(3, 7, 14, 0.9));
+            border: 1px solid var(--border-glow);
+            border-radius: 10px;
+            padding: 2.5rem;
+            text-align: center;
+            min-height: 260px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .phenomenon-symbol {
+            font-size: 3.2rem;
+            margin-bottom: 1rem;
+            color: var(--accent-cyan);
+            text-shadow: 0 0 20px rgba(72, 202, 228, 0.6);
+        }
+
+        .phenomenon-code {
+            font-family: monospace;
+            font-size: 0.85rem;
+            color: var(--accent-amber);
+            letter-spacing: 0.15em;
+        }
+
+        .phenomenon-info h3 {
+            font-family: var(--font-serif);
+            font-size: 1.65rem;
+            margin-bottom: 1rem;
+            color: #fff;
+        }
+
+        .phenomenon-info p {
+            color: #cbd5e1;
+            margin-bottom: 1rem;
+            font-size: 0.98rem;
+        }
+
+        /* 哲学思想与重要意义 */
+        .themes-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 1.8rem;
+        }
+
+        .theme-num {
+            font-family: var(--font-serif);
+            font-size: 2.2rem;
+            color: rgba(72, 202, 228, 0.25);
+            font-weight: 700;
+            line-height: 1;
+            margin-bottom: 0.6rem;
+        }
+
+        .theme-card h3 {
+            font-family: var(--font-serif);
+            font-size: 1.35rem;
+            color: #fff;
+            margin-bottom: 0.8rem;
+        }
+
+        .theme-card p {
+            color: #cbd5e1;
+            font-size: 0.96rem;
+        }
+
+        /* 经典语录交互区 */
+        .quote-box {
+            text-align: center;
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 3.5rem 2.5rem;
+            position: relative;
+        }
+
+        .quote-mark {
+            font-family: Georgia, serif;
+            font-size: 4rem;
+            color: rgba(72, 202, 228, 0.25);
+            line-height: 0.5;
+            margin-bottom: 1rem;
+        }
+
+        #quote-text {
+            font-family: var(--font-serif);
+            font-size: 1.38rem;
+            color: #f8fafc;
+            line-height: 1.9;
+            margin-bottom: 1.5rem;
+            min-height: 100px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #quote-author {
+            color: var(--accent-amber);
+            font-size: 0.95rem;
+            letter-spacing: 0.1em;
+            margin-bottom: 2rem;
+        }
+
+        .quote-btn {
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: var(--text-main);
+            padding: 0.6rem 1.5rem;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 0.88rem;
+            transition: all 0.3s ease;
+        }
+
+        .quote-btn:hover {
+            border-color: var(--accent-cyan);
+            color: var(--accent-cyan);
+        }
+
+        /* 作品版本与影视改编 */
+        .adaptations-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 1.8rem;
+        }
+
+        .year-badge {
+            display: inline-block;
+            background: rgba(224, 159, 62, 0.15);
+            color: var(--accent-amber);
+            border: 1px solid rgba(224, 159, 62, 0.35);
+            padding: 0.25rem 0.75rem;
+            border-radius: 4px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+
+        .adaptation-card h3 {
+            font-family: var(--font-serif);
+            font-size: 1.3rem;
+            color: #fff;
+            margin-bottom: 0.4rem;
+        }
+
+        .adaptation-creator {
+            font-size: 0.88rem;
+            color: var(--accent-cyan);
+            margin-bottom: 1rem;
+        }
+
+        .adaptation-card p {
+            color: #cbd5e1;
+            font-size: 0.95rem;
+        }
+
+        /* 页脚 */
+        footer {
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(2, 5, 10, 0.9);
+            padding: 3rem 2rem;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+
+        footer .footer-quote {
+            font-family: var(--font-serif);
+            color: #cbd5e1;
+            font-size: 1.05rem;
+            margin-bottom: 0.8rem;
+        }
+
+        /* 滚动渐显动画 */
+        .reveal {
+            opacity: 0;
+            transform: translateY(25px);
+            transition: all 0.7s ease-out;
+        }
+
+        .reveal.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* 响应式适配 */
+        @media (max-width: 850px) {
+            .tab-content.active {
+                grid-template-columns: 1fr;
+            }
+            .themes-grid {
+                grid-template-columns: 1fr;
+            }
+            nav ul {
+                display: none;
+                position: absolute;
+                top: 100%;
+                left: 0;
+                width: 100%;
+                background: rgba(3, 7, 14, 0.96);
+                flex-direction: column;
+                padding: 1.5rem 2rem;
+                gap: 1.2rem;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            }
+            nav ul.show {
+                display: flex;
+            }
+            .menu-toggle {
+                display: block;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 动态索拉里斯海洋 Canvas -->
+    <canvas id="solaris-canvas"></canvas>
+
+    <!-- 顶部导航 -->
+    <header>
+        <div class="nav-container">
+            <a href="#hero" class="logo">SOLARIS <span>索拉里斯星</span></a>
+            <button class="menu-toggle" id="menu-toggle">菜单</button>
+            <nav>
+                <ul id="nav-links">
+                    <li><a href="#story">故事梗概</a></li>
+                    <li><a href="#characters">空间站成员</a></li>
+                    <li><a href="#phenomena">索拉里斯学</a></li>
+                    <li><a href="#themes">哲学内核</a></li>
+                    <li><a href="#quotes">原著语录</a></li>
+                    <li><a href="#adaptations">原著与改编</a></li>
+                </ul>
+            </nav>
+        </div>
+    </header>
+
+    <!-- 序章 Hero -->
+    <section id="hero">
+        <div class="planet-orb"></div>
+        <h1 class="hero-title">索拉里斯星</h1>
+        <div class="hero-en">SOLARIS · 1961</div>
+        <p class="hero-desc">
+            波兰科幻文学巨匠斯坦尼斯瓦夫·莱姆（Stanisław Lem）的不朽杰作。人类怀着探索宇宙的雄心凝望这颗被智慧海洋覆盖的星球，却意外发现，这片深不可测的流体竟成了照见人类自身脆弱、记忆与罪孽的镜子。
+        </p>
+        <div class="hero-meta">
+            <span>作者：斯坦尼斯瓦夫·莱姆</span>
+            <span>体裁：哲学科幻 / 心理悬疑</span>
+            <span>核心意象：智慧海洋 · 访客 · 镜子</span>
+        </div>
+        <a href="#story" class="cta-btn">接入空间站日志</a>
+    </section>
+
+    <!-- 第一部分：故事梗概 -->
+    <section id="story" class="reveal">
+        <div class="section-header">
+            <div class="section-tag">PLOT SYNOPSIS</div>
+            <h2 class="section-title">故事梗概：在深渊边缘的重逢</h2>
+            <p class="section-subtitle">心理学家克里斯·凯尔文受命前往环绕索拉里斯星运行的研究站，却步入了一个理性无法解释的迷宫。</p>
+        </div>
+
+        <div class="timeline">
+            <div class="timeline-item">
+                <div class="timeline-dot"></div>
+                <div class="glass-card">
+                    <div class="timeline-chapter">01 · 抵达与诡异</div>
+                    <h3 class="timeline-title">死寂的索拉里斯研究站</h3>
+                    <p class="timeline-text">
+                        经过数月星际航行，心理学家克里斯·凯尔文抵达悬浮在索拉里斯星大洋上空的研究站。本应热闹的科研基地空无一人、凌乱不堪。他很快得知，自己的恩师、站长吉巴里安已在几个小时前自杀；而仅存的两名科学家——斯诺特与萨托里乌斯——精神濒临崩溃，言语闪烁，仿佛在极力隐藏着某个“第三者”。
+                    </p>
+                </div>
+            </div>
+
+            <div class="timeline-item">
+                <div class="timeline-dot"></div>
+                <div class="glass-card">
+                    <div class="timeline-chapter">02 · 访客降临</div>
+                    <h3 class="timeline-title">死去的妻子出现在床前</h3>
+                    <p class="timeline-text">
+                        入夜后，凯尔文沉沉睡去。次日醒来，他惊恐地发现十年前因与自己争吵而注射毒药自杀的妻子——哈丽（Harey），正身穿连衣裙安静地坐在房间里。她没有任何关于死后十年的记忆，只觉得自己一直深爱着凯尔文，且本能地无法忍受与凯尔文哪怕几分钟的分离。
+                    </p>
+                </div>
+            </div>
+
+            <div class="timeline-item">
+                <div class="timeline-dot"></div>
+                <div class="glass-card">
+                    <div class="timeline-chapter">03 · 残酷的真相</div>
+                    <h3 class="timeline-title">中微子构成的潜意识投影</h3>
+                    <p class="timeline-text">
+                        惊慌失措的凯尔文设计将第一任“哈丽”骗入火箭发射进太空。但第二天清晨，另一个一模一样的哈丽再度出现。斯诺特与萨托里乌斯终于道出真相：此前空间站违背公约对海洋进行了高能X射线实验，海洋随即在夜间扫描了船员们的脑电波，从他们内心深处最隐秘的欲望与创伤记忆中提取原型，制造出被称为“访客（Phi-creatures）”的实体。这些生物并非普通物质，而是由极其稳定的中微子场构成，拥有极强的自愈能力。
+                    </p>
+                </div>
+            </div>
+
+            <div class="timeline-item">
+                <div class="timeline-dot"></div>
+                <div class="glass-card">
+                    <div class="timeline-chapter">04 · 爱的异化与觉醒</div>
+                    <h3 class="timeline-title">“她比真实的人类更像人”</h3>
+                    <p class="timeline-text">
+                        随着日复一日的相处，这个最初只是机械复制品的“哈丽”，竟在痛苦与迷茫中逐渐发展出独立的自我意识。她发现自己并非人类，也察觉到自己的存在只是对凯尔文的折磨（甚至曾在绝望中喝下液氧自杀，却在剧痛中自我再生）。凯尔文则从最初的恐惧与排斥，转变为深深的愧疚与依恋，甚至不愿离开空间站，企图用这份“赝品之爱”弥补当年的罪过。
+                    </p>
+                </div>
+            </div>
+
+            <div class="timeline-item">
+                <div class="timeline-dot"></div>
+                <div class="glass-card">
+                    <div class="timeline-chapter">05 · 湮灭与独白</div>
+                    <h3 class="timeline-title">残酷奇迹的时代</h3>
+                    <p class="timeline-text">
+                        为了解救陷入自我迷失的凯尔文，萨托里乌斯研发出了能够永久瓦解中微子场的“湮灭器”。哈丽在得知真相后，为了成全凯尔文的未来，暗中恳求斯诺特在凯尔文服药熟睡后对自己实施了湮灭，只留下一封诀别信。失去她之后，极度痛苦的凯尔文降落到索拉里斯星球表面的一座古老“拟态体”岛屿上。面对翻涌的胶质海洋，他伸出手触碰浪花——海洋小心翼翼地包裹住他的手指，既不伤害，也不回应。凯尔文选择留在空间站，去等待那个不知是否还会降临的“残酷奇迹的时代”。
+                    </p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 第二部分：主要角色 -->
+    <section id="characters" class="reveal">
+        <div class="section-header">
+            <div class="section-tag">PERSONNEL DOSSIER</div>
+            <h2 class="section-title">核心人物档案</h2>
+            <p class="section-subtitle">在孤立的金属空间站内，每个人都被迫直面自己内心最黑暗的回声。</p>
+        </div>
+
+        <div class="characters-grid">
+            <div class="glass-card">
+                <div class="char-role">心理学家 / 叙事者</div>
+                <h3 class="char-name">克里斯·凯尔文</h3>
+                <span class="char-en">Kris Kelvin</span>
+                <p class="char-desc">
+                    理性、克制却背负着沉重情感创伤的科学家。因十年前未能挽救妻子哈丽的生命而深感自责。面对“访客”哈丽时，他在科学理智与人性情感之间陷入撕裂，最终选择了臣服于感情，留在索拉里斯轨道上守望未知。
+                </p>
+            </div>
+
+            <div class="glass-card">
+                <div class="char-role">“访客” / 亡妻幻影</div>
+                <h3 class="char-name">哈丽</h3>
+                <span class="char-en">Harey (电影版作 Hari / Rheya)</span>
+                <p class="char-desc">
+                    由索拉里斯海洋根据凯尔文脑海中的记忆重构的实体。她最初只是情感的镜像与傀儡，但随着感知到自身的异类本质与凯尔文的矛盾痛苦，她生出了超越造物主的崇高爱意，最终选择自我毁灭来解放凯尔文。
+                </p>
+            </div>
+
+            <div class="glass-card">
+                <div class="char-role">控制论专家</div>
+                <h3 class="char-name">斯诺特</h3>
+                <span class="char-en">Snaut</span>
+                <p class="char-desc">
+                    空间站中头脑最清醒也最犬儒的成员。尽管同样饱受自己的“访客”折磨（小说中他极力隐藏自己的访客，时刻提心吊胆），却最先看透人类宇宙探索的本质：“我们不需要别的世界，我们需要镜子。”
+                </p>
+            </div>
+
+            <div class="glass-card">
+                <div class="char-role">物理学家 / 索拉里斯学者</div>
+                <h3 class="char-name">萨托里乌斯</h3>
+                <span class="char-en">Sartorius</span>
+                <p class="char-desc">
+                    极度傲慢、冷酷而注重学术体面的物理学家，始终将自己反锁在实验室里（他的“访客”似乎是一个不断在走廊奔跑的草帽侏儒）。他代表了人类拒绝承认认知局限、试图用暴力技术征服未知的顽固科学主义。
+                </p>
+            </div>
+
+            <div class="glass-card">
+                <div class="char-role">已故空间站站长</div>
+                <h3 class="char-name">吉巴里安</h3>
+                <span class="char-en">Gibarian</span>
+                <p class="char-desc">
+                    凯尔文的良师益友。因无法承受海洋投射出的自己最卑劣或羞耻的潜意识造物（一个巨大的黑人女性），在绝望与羞愧中注射超量药物自杀。他留下的录像带揭开了“访客”现象的冰山一角。
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 第三部分：索拉里斯学与海洋奇观（交互选项卡） -->
+    <section id="phenomena" class="reveal">
+        <div class="section-header">
+            <div class="section-tag">SOLARISTICS ARCHIVE</div>
+            <h2 class="section-title">“索拉里斯学”重要设定</h2>
+            <p class="section-subtitle">人类耗时一百多年建立的庞大学科，堆积了无数卷宗，却对那片海洋的意图一无所知。</p>
+        </div>
+
+        <div class="tabs-container">
+            <button class="tab-btn active" data-tab="ocean">智慧胶质海洋</button>
+            <button class="tab-btn" data-tab="symmetriad">对称体 (Symmetriads)</button>
+            <button class="tab-btn" data-tab="mimoid">拟态体 (Mimoids)</button>
+            <button class="tab-btn" data-tab="visitors">中微子“访客”</button>
+        </div>
+
+        <div class="glass-card">
+            <div class="tab-content active" id="tab-ocean">
+                <div class="phenomenon-visual">
+                    <div class="phenomenon-symbol">≈ ☉ ≈</div>
+                    <div class="phenomenon-code">ENTITY_CLASS: PLANETARY_ORGANISM</div>
+                </div>
+                <div class="phenomenon-info">
+                    <h3>覆盖整颗星球的单一生命体</h3>
+                    <p>索拉里斯星围绕一红一蓝两颗恒星运行。按照天体物理规律，其轨道极度不稳定，本应早已坠入恒星或被甩出星系——然而覆盖这颗星球的暗红色与深蓝胶质海洋，能够主动微调自身的引力场与轨道，维持生命存续。</p>
+                    <p>它是一个拥有高度智慧的、星球级的原生质单一生物体。它不具备人类的器官、语言或社会结构，人类一百多年来发射探测器、轰击射线、分析波形，却始终无法判断这片海洋究竟是在与人类“交流”，还是根本没有察觉到人类（如同人不会在意脚下的蚂蚁）。</p>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-symmetriad">
+                <div class="phenomenon-visual">
+                    <div class="phenomenon-symbol">❖</div>
+                    <div class="phenomenon-code">STRUCTURE: NON-EUCLIDEAN_SYMMETRY</div>
+                </div>
+                <div class="phenomenon-info">
+                    <h3>对称体：海洋中的哥特式奇迹</h3>
+                    <p>索拉里斯海洋最壮观却也最致命的造物。它们从平静的海面猛然拔地而起，在数小时内化作高达数公里的、遵循高维数学对称法则的透明晶体柱廊与拱门建筑。</p>
+                    <p>在对称体内部，物理常数似乎都会发生微妙的畸变，产生如交响乐般震耳欲聋的空气震颤。然而，这种宏伟得令人战栗的建筑在达到顶峰后，往往会在几分钟内轰然坍塌并重新融化回海洋中，曾有数十名靠近考察的宇航员连同飞船被瞬间吞噬。</p>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-mimoid">
+                <div class="phenomenon-visual">
+                    <div class="phenomenon-symbol">◈</div>
+                    <div class="phenomenon-code">PHENOMENON: MIRRORING_ISLAND</div>
+                </div>
+                <div class="phenomenon-info">
+                    <h3>拟态体：对外部世界笨拙的模仿</h3>
+                    <p>存在时间较长的巨型漂浮物，往往有几公里宽。当飞行器或人类靠近时，拟态体的表面会鼓起胶质泡沫，以令人惊叹的速度精准复制周围物体的外形——无论是飞船的金属铆钉、云朵，还是宇航员的靴子。</p>
+                    <p>然而这种模仿往往在完成瞬间就会出现诡异的扭曲、放大或毫无意义的重复，仿佛一个心智尚在蒙昧期的巨人，用泥巴盲目模仿自己偶然瞥见的图画。故事结尾凯尔文降落的地方，正是一座古老的拟态体。</p>
+                </div>
+            </div>
+
+            <div class="tab-content" id="tab-visitors">
+                <div class="phenomenon-visual">
+                    <div class="phenomenon-symbol">☍</div>
+                    <div class="phenomenon-code">COMPOSITION: NEUTRINO_MATRIX</div>
+                </div>
+                <div class="phenomenon-info">
+                    <h3>“访客”：无法毁灭的潜意识具象</h3>
+                    <p>在空间站违反规定使用高能X射线扫描海洋、并向海面广播人类脑电图图谱后出现的恐怖现象。海洋似乎在睡眠中窃取了科学家大脑深处记忆最深刻、情感纠葛最强烈（往往伴随着愧疚、羞耻或创伤）的片段。</p>
+                    <p>从微观层面看，哈丽等人并非由碳基原子构成，而是由极其稳定的中微子结构组成（一旦脱离索拉里斯的引力场或被特定粒子束击中便会瞬间瓦解）。他们不知疲倦、无需进食、伤口会在几秒内冒烟愈合，甚至拥有超越常人的怪力（哈丽曾轻易撕开厚重的钢制气密门）。</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 第四部分：哲学内核与重要意义 -->
+    <section id="themes" class="reveal">
+        <div class="section-header">
+            <div class="section-tag">PHILOSOPHICAL CORE</div>
+            <h2 class="section-title">核心思想与重要意义</h2>
+            <p class="section-subtitle">《索拉里斯星》之所以被誉为科幻文学史的巅峰，是因为它彻底颠覆了传统“星际探索”的叙事神话。</p>
+        </div>
+
+        <div class="themes-grid">
+            <div class="glass-card theme-card">
+                <div class="theme-num">01</div>
+                <h3>人类中心主义的彻底破产</h3>
+                <p>
+                    传统太空歌剧总假设外星智慧生命要么像人类一样渴望征服与沟通，要么长着触手却仍遵循人类的逻辑。莱姆通过索拉里斯海洋提出了一个更令人绝望的命题：宇宙中可能存在真正意义上的“绝对他者（The Absolute Other）”。由于生理构造、时间尺度与思维逻辑的根本鸿沟，人类永远无法理解它——甚至“交流”这个词本身，都只是人类一厢情愿的拟人化傲慢。
+                </p>
+            </div>
+
+            <div class="glass-card theme-card">
+                <div class="theme-num">02</div>
+                <h3>“我们不需要别的世界，我们需要镜子”</h3>
+                <p>
+                    斯诺特的那句台词道出了全书的核心隐喻。人类自诩在探索星辰大海，实则只是把地球上的欲望、焦虑、暴力与偏见打包带向宇宙。索拉里斯海洋像一面无情而精准的镜子，将人类潜意识里最深层的罪恶感（吉巴里安的自毁、凯尔文的逃避、萨托里乌斯的虚荣）反射回来。科学无法战胜这面镜子，因为人类在宇宙中真正恐惧面对的，其实是自己。
+                </p>
+            </div>
+
+            <div class="glass-card theme-card">
+                <div class="theme-num">03</div>
+                <h3>记忆、内疚与“何以为人”</h3>
+                <p>
+                    哈丽最初只是一个没有灵魂的中微子副本，连凯尔文自己都不确定爱的是“真实的哈丽”还是“自己记忆中对哈丽的愧疚”。然而，当哈丽在觉醒后为了爱凯尔文而主动选择自我湮灭时，这个被海洋捏造出来的幻影，却展现出了比许多真实人类更崇高的牺牲精神与自由意志。当记忆的载体本身产生痛苦与爱，赝品便拥有了超越真品的灵魂重量。
+                </p>
+            </div>
+
+            <div class="glass-card theme-card">
+                <div class="theme-num">04</div>
+                <h3>不完美的神明（Imperfect God）</h3>
+                <p>
+                    在小说结尾，凯尔文与斯诺特展开了一场关于“残缺的上帝”的惊人探讨。索拉里斯海洋拥有近乎全能的创造力量（甚至能凭空重塑生命与物质），但它似乎既不懂得人类的道德，也无法控制自己的造物所带来的痛苦。它像是一个正在盲目成长、笨拙试错的幼年神明——这打破了人类宗教中全知全能、慈悲为怀的造物主幻想。
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 第五部分：原著经典语录 -->
+    <section id="quotes" class="reveal">
+        <div class="section-header">
+            <div class="section-tag">MEMORABLE QUOTES</div>
+            <h2 class="section-title">原著哲思摘录</h2>
+        </div>
+
+        <div class="glass-card quote-box">
+            <div class="quote-mark">“</div>
+            <div id="quote-text">
+                我们根本不想征服宇宙，我们只是想把地球的边界扩展到宇宙的尽头。我们不需要别的世界，我们需要镜子。
+            </div>
+            <div id="quote-author">—— 斯诺特，《索拉里斯星》</div>
+            <button class="quote-btn" id="next-quote-btn">下一段语录 ↻</button>
+        </div>
+    </section>
+
+    <!-- 第六部分：原著与影视改编 -->
+    <section id="adaptations" class="reveal">
+        <div class="section-header">
+            <div class="section-tag">LEGACY & ADAPTATIONS</div>
+            <h2 class="section-title">原著与经典影视改编</h2>
+            <p class="section-subtitle">同一颗神秘星球，在不同艺术家手中折射出了截然不同的艺术光芒。</p>
+        </div>
+
+        <div class="adaptations-grid">
+            <div class="glass-card adaptation-card">
+                <span class="year-badge">1961 · 文学原著</span>
+                <h3>《索拉里斯星》小说</h3>
+                <div class="adaptation-creator">作者：斯坦尼斯瓦夫·莱姆（波兰）</div>
+                <p>
+                    以大量虚构的“索拉里斯学”学术史、海洋地质报告穿插心理悬疑故事，构建出极度冷峻、硬核的哲学思辨。核心落脚点在于<strong>“人类认知的极限与不可知论的崇高感”</strong>。
+                </p>
+            </div>
+
+            <div class="glass-card adaptation-card">
+                <span class="year-badge">1972 · 影史经典</span>
+                <h3>《飞向太空 / 索拉里斯》</h3>
+                <div class="adaptation-creator">导演：安德烈·塔可夫斯基（苏联）</div>
+                <p>
+                    荣获戛纳电影节评审团大奖。塔可夫斯基淡化了科学细节，加入地球乡愁、父亲与水草意象，将故事拍成了关于<strong>“记忆、家园与人类良知”</strong>的诗电影（莱姆本人曾批评塔氏将其改成了“太空版《罪与罚》”）。
+                </p>
+            </div>
+
+            <div class="glass-card adaptation-card">
+                <span class="year-badge">2002 · 好莱坞版</span>
+                <h3>《飞向太空 / Solaris》</h3>
+                <div class="adaptation-creator">导演：史蒂文·索德伯格 / 主演：乔治·克鲁尼</div>
+                <p>
+                    由詹姆斯·卡梅隆担任制片人。影片节奏更为紧凑冷冽，配乐极具迷幻电子感，大幅聚焦于男主角与亡妻之间<strong>“婚姻创伤、失去与救赎”</strong>的爱情悲剧内核。
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- 页脚 -->
+    <footer>
+        <p class="footer-quote">“我不知道自己还能期待什么，但我坚信，那个残酷奇迹的时代还没有结束。”</p>
+        <p>SOLARIS ARCHIVE · 献给斯坦尼斯瓦夫·莱姆（1921–2006）</p>
+    </footer>
+
+    <!-- 脚本：动态海洋、选项卡、语录轮播与滚动显示 -->
+    <script>
+        // 1. HTML5 Canvas 索拉里斯动态流体海洋动画
+        const canvas = document.getElementById('solaris-canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+        let time = 0;
+
+        // 漂浮的微光粒子（象征海洋中闪烁的能量与记忆碎片）
+        const particles = [];
+        const particleCount = 55;
+
+        function resizeCanvas() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.size = Math.random() * 2.2 + 0.5;
+                this.speedY = -(Math.random() * 0.35 + 0.1);
+                this.speedX = (Math.random() - 0.5) * 0.25;
+                this.alpha = Math.random() * 0.5 + 0.1;
+                this.isAmber = Math.random() > 0.78;
+            }
+            update() {
+                this.x += this.speedX;
+                this.y += this.speedY;
+                if (this.y < -10 || this.x < -10 || this.x > width + 10) {
+                    this.reset();
+                    this.y = height + 10;
+                }
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.isAmber
+                    ? `rgba(224, 159, 62, ${this.alpha})`
+                    : `rgba(72, 202, 228, ${this.alpha})`;
+                ctx.fill();
+            }
+        }
+
+        function initParticles() {
+            particles.length = 0;
+            for (let i = 0; i < particleCount; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        function drawWaves() {
+            // 深空背景渐变
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+            bgGrad.addColorStop(0, '#02050b');
+            bgGrad.addColorStop(0.5, '#040c18');
+            bgGrad.addColorStop(1, '#071628');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, width, height);
+
+            // 绘制3层缓慢涌动的智慧胶质海浪
+            const waveConfigs = [
+                { yBase: height * 0.72, amp: 32, freq: 0.0022, speed: 0.008, color: 'rgba(12, 45, 72, 0.35)' },
+                { yBase: height * 0.79, amp: 24, freq: 0.0035, speed: -0.011, color: 'rgba(72, 202, 228, 0.08)' },
+                { yBase: height * 0.85, amp: 38, freq: 0.0018, speed: 0.006, color: 'rgba(158, 42, 43, 0.09)' }
+            ];
+
+            waveConfigs.forEach((wave, index) => {
+                ctx.beginPath();
+                ctx.moveTo(0, height);
+                for (let x = 0; x <= width; x += 15) {
+                    const y = wave.yBase +
+                        Math.sin(x * wave.freq + time * wave.speed) * wave.amp +
+                        Math.cos(x * wave.freq * 0.5 - time * wave.speed * 0.7) * (wave.amp * 0.6);
+                    ctx.lineTo(x, y);
+                }
+                ctx.lineTo(width, height);
+                ctx.closePath();
+                ctx.fillStyle = wave.color;
+                ctx.fill();
+            });
+        }
+
+        function animate() {
+            time += 1;
+            drawWaves();
+            particles.forEach(p => {
+                p.update();
+                p.draw();
+            });
+            requestAnimationFrame(animate);
+        }
+
+        window.addEventListener('resize', () => {
+            resizeCanvas();
+            initParticles();
+        });
+
+        resizeCanvas();
+        initParticles();
+        animate();
+
+        // 2. 索拉里斯学交互选项卡
+        const tabBtns = document.querySelectorAll('.tab-btn');
+        const tabContents = document.querySelectorAll('.tab-content');
+
+        tabBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const target = btn.getAttribute('data-tab');
+
+                tabBtns.forEach(b => b.classList.remove('active'));
+                tabContents.forEach(c => c.classList.remove('active'));
+
+                btn.classList.add('active');
+                document.getElementById(`tab-${target}`).classList.add('active');
+            });
+        });
+
+        // 3. 原著语录交互切换
+        const quotes = [
+            {
+                text: "我们根本不想征服宇宙，我们只是想把地球的边界扩展到宇宙的尽头。我们不需要别的世界，我们需要镜子。",
+                author: "—— 斯诺特，《索拉里斯星》"
+            },
+            {
+                text: "我们之所以踏上太空征途，寻找其他文明，是因为我们无法忍受自己在这个宇宙中的彻底孤独；但当那面镜子真正摆在面前时，我们却惊恐地捂住了眼睛。",
+                author: "—— 作品思想内核解读"
+            },
+            {
+                text: "人类去探索其他世界，却根本不知道如何面对自己的世界。我们不知道拿其他世界怎么办，一个地球就够我们受的了，它早已把我们弄得窒息。",
+                author: "—— 斯诺特，《索拉里斯星》"
+            },
+            {
+                text: "我并不相信自己正期待着什么，尽管在内心深处，我依然执拗地相信那个“残酷奇迹的时代”尚未终结。",
+                author: "—— 克里斯·凯尔文（全书终章）"
+            },
+            {
+                text: "人是什么？人不是他自己想成为的样子，也不是记忆中完美的影子，而是由他不可磨灭的创伤、羞耻与无法割舍的爱构成的。",
+                author: "—— 凯尔文面对“访客”哈丽时的自省"
+            }
+        ];
+
+        let currentQuoteIndex = 0;
+        const quoteTextEl = document.getElementById('quote-text');
+        const quoteAuthorEl = document.getElementById('quote-author');
+        const nextQuoteBtn = document.getElementById('next-quote-btn');
+
+        nextQuoteBtn.addEventListener('click', () => {
+            currentQuoteIndex = (currentQuoteIndex + 1) % quotes.length;
+            quoteTextEl.style.opacity = 0;
+            quoteAuthorEl.style.opacity = 0;
+
+            setTimeout(() => {
+                quoteTextEl.textContent = quotes[currentQuoteIndex].text;
+                quoteAuthorEl.textContent = quotes[currentQuoteIndex].author;
+                quoteTextEl.style.opacity = 1;
+                quoteAuthorEl.style.opacity = 1;
+            }, 200);
+        });
+
+        quoteTextEl.style.transition = 'opacity 0.25s ease';
+        quoteAuthorEl.style.transition = 'opacity 0.25s ease';
+
+        // 4. 移动端菜单切换
+        const menuToggle = document.getElementById('menu-toggle');
+        const navLinks = document.getElementById('nav-links');
+
+        menuToggle.addEventListener('click', () => {
+            navLinks.classList.toggle('show');
+        });
+
+        document.querySelectorAll('#nav-links a').forEach(link => {
+            link.addEventListener('click', () => {
+                navLinks.classList.remove('show');
+            });
+        });
+
+        // 5. 滚动渐显效果（IntersectionObserver）
+        const revealElements = document.querySelectorAll('.reveal');
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                }
+            });
+        }, { threshold: 0.12 });
+
+        revealElements.forEach(el => observer.observe(el));
+
+        // 6. 导航高亮跟踪
+        const sections = document.querySelectorAll('section');
+        const navItems = document.querySelectorAll('nav a');
+
+        window.addEventListener('scroll', () => {
+            let current = '';
+            sections.forEach(sec => {
+                const sectionTop = sec.offsetTop - 150;
+                if (scrollY >= sectionTop) {
+                    current = sec.getAttribute('id');
+                }
+            });
+
+            navItems.forEach(a => {
+                a.classList.remove('active');
+                if (a.getAttribute('href') === `#${current}`) {
+                    a.classList.add('active');
+                }
+            });
+        });
+    </script>
+</body>
+</html>
